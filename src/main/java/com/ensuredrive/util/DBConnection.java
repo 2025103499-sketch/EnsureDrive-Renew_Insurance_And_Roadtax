@@ -30,8 +30,15 @@ public class DBConnection {
                 throw new SQLException("Gagal memproses DATABASE_URL Heroku: " + e.getMessage(), e);
             }
         } else {
-            // Fallback untuk PostgreSQL tempatan (localhost) di komputer anda
-            return DriverManager.getConnection("jdbc:postgresql://localhost:5432/ensuredrive", "postgres", "password_anda");
+            // Sambungan terus menggunakan Heroku Postgres Credential
+            String host = "c5dcq5m80imki5.cluster-czrs8kj4isg7.us-east-1.rds.amazonaws.com";
+            String port = "5432";
+            String database = "dc5j0idbkq4s0g";
+            String username = "u29ira7kgb494o";
+            String password = "p263871fefdf24a120cf060a41c06c218d59886d8938e9f613336166431b9cb70";
+
+            String dbUrl = "jdbc:postgresql://" + host + ":" + port + "/" + database + "?sslmode=require";
+            return DriverManager.getConnection(dbUrl, username, password);
         }
     }
 }
