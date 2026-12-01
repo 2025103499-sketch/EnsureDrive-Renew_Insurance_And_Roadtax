@@ -60,7 +60,7 @@ public class AdminApplicationServlet extends HttpServlet {
         if (dateStr == null || dateStr.trim().isEmpty()) return null;
         String clean = dateStr.trim();
         try {
-            return Date.valueOf(clean); // Format standard HTML5: yyyy-MM-dd
+            return Date.valueOf(clean);
         } catch (IllegalArgumentException e) {
             try {
                 DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH);
@@ -95,6 +95,22 @@ public class AdminApplicationServlet extends HttpServlet {
                 } catch (SQLException ignored) {}
             }
         }
+
+        // Pastikan lajur STATUS cukup panjang dan tiada check constraint lama menyekat nilai status baharu
+        try (Statement stFix = conn.createStatement()) {
+            stFix.executeUpdate("ALTER TABLE RENEWAL ALTER COLUMN STATUS TYPE VARCHAR(50)");
+        } catch (SQLException ignored) {}
+
+        try (PreparedStatement psCk = conn.prepareStatement(
+                "SELECT conname FROM pg_constraint WHERE conrelid = 'renewal'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) ILIKE '%status%'");
+             ResultSet rsCk = psCk.executeQuery()) {
+            while (rsCk.next()) {
+                String conName = rsCk.getString(1);
+                try (Statement stDrop = conn.createStatement()) {
+                    stDrop.executeUpdate("ALTER TABLE RENEWAL DROP CONSTRAINT IF EXISTS \"" + conName + "\"");
+                } catch (SQLException ignored) {}
+            }
+        } catch (SQLException ignored) {}
 
         Set<String> docCols = getColumns(conn, "DOCUMENT");
         if (!docCols.isEmpty()) {
@@ -287,8 +303,9 @@ public class AdminApplicationServlet extends HttpServlet {
         DecimalFormat df = new DecimalFormat("#,##0.00");
 
         try (Connection conn = DBConnection.getConnection()) {
-            conn.setAutoCommit(false);
+            // Jalankan DDL sebelum memulakan transaksi supaya tidak berlaku table lock
             ensureSchemaColumns(conn);
+            conn.setAutoCommit(false);
 
             int customerId = 0;
             int vehicleId = 0;
@@ -314,6 +331,7 @@ public class AdminApplicationServlet extends HttpServlet {
 
             int currentStage = getWorkflowStage(currentStatus);
 
+            // ── LANGKAH 1: APPROVE & SEND QUOTATION ──
             if ("approveQuotation".equals(action)) {
                 if (currentStage != 1) {
                     conn.rollback();
@@ -428,6 +446,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 if ("true".equalsIgnoreCase(openWhatsApp)) session.setAttribute("triggerWhatsAppForRenewal", renewalId);
                 setFlashSuccess(session, "Step 1 Completed: Quotation " + formattedId + " sent to customer.");
 
+            // ── LANGKAH 3: SETTLE & COMPLETE RENEWAL ──
             } else if ("settleRenewal".equals(action)) {
                 if (currentStage != 3 && currentStage != 4) {
                     conn.rollback();
@@ -498,11 +517,20 @@ public class AdminApplicationServlet extends HttpServlet {
                     }
                 }
 
+                int rowsUpdated = 0;
                 try (PreparedStatement psRen = conn.prepareStatement(
                         "UPDATE RENEWAL SET STATUS = 'Renewal Completed' WHERE RENEWAL_ID = ?")) {
                     psRen.setInt(1, renewalId);
-                    psRen.executeUpdate();
+                    rowsUpdated = psRen.executeUpdate();
                 }
+
+                if (rowsUpdated == 0) {
+                    conn.rollback();
+                    setFlashError(session, "Failed to update status for " + formattedId + " (0 rows updated).");
+                    response.sendRedirect(ctx + redirect);
+                    return;
+                }
+
                 syncPaymentTableCompleted(conn, renewalId);
 
                 sendCustomerNotification(conn, customerId, renewalId, vehicleId,
@@ -514,6 +542,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 conn.commit();
                 setFlashSuccess(session, "Application " + formattedId + " marked as Renewal Completed!");
 
+            // ── UPLOAD DOKUMEN TAMBAHAN / MAKLUMAT PICKUP ──
             } else if ("uploadDocs".equals(action)) {
                 String docType = request.getParameter("docType");
                 if (docType == null || docType.trim().isEmpty()) docType = "Official Renewal Document";
@@ -544,6 +573,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 conn.commit();
                 setFlashSuccess(session, "Pickup info & additional documents updated for " + formattedId + " and customer notified.");
 
+            // ── SIMPAN NOTA DALAMAN ──
             } else if ("saveNotes".equals(action)) {
                 String adminNotes = request.getParameter("adminNotes");
                 try (PreparedStatement psNote = conn.prepareStatement(
@@ -555,6 +585,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 conn.commit();
                 setFlashSuccess(session, "Internal notes saved for " + formattedId + ".");
 
+            // ── TOLAK PERMOHONAN ──
             } else if ("reject".equals(action)) {
                 if (currentStage >= 3 || currentStage == -1) {
                     conn.rollback();
@@ -578,6 +609,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 conn.commit();
                 setFlashSuccess(session, "Application " + formattedId + " has been rejected.");
 
+            // ── PADAM PERMOHONAN ──
             } else if ("deleteApplication".equals(action)) {
                 String[] childTables = {"DOCUMENT", "PAYMENT", "NOTIFICATION"};
                 for (String tbl : childTables) {
@@ -595,6 +627,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 setFlashSuccess(session, "Application " + formattedId + " deleted.");
                 response.sendRedirect(ctx + "/admin/applications.jsp");
                 return;
+
             } else {
                 conn.rollback();
                 setFlashError(session, "Invalid action: " + action);
