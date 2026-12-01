@@ -19,9 +19,9 @@ public class PaymentDAO {
 
     private Set<String> getTableColumns(Connection conn, String tableName) {
         Set<String> cols = new HashSet<>();
-        String sql = "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = ?";
+        String sql = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = LOWER(?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, tableName.toUpperCase());
+            ps.setString(1, tableName);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     cols.add(rs.getString(1).toUpperCase());
@@ -35,7 +35,7 @@ public class PaymentDAO {
         Set<String> cols = getTableColumns(conn, "PAYMENT");
         if (!cols.isEmpty() && !cols.contains("STATUS")) {
             try (Statement st = conn.createStatement()) {
-                st.executeUpdate("ALTER TABLE PAYMENT ADD (STATUS VARCHAR2(50) DEFAULT 'Completed')");
+                st.executeUpdate("ALTER TABLE PAYMENT ADD COLUMN IF NOT EXISTS STATUS VARCHAR(50) DEFAULT 'Completed'");
             } catch (SQLException ignored) {}
         }
     }

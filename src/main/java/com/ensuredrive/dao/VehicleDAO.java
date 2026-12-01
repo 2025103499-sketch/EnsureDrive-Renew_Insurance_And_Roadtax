@@ -85,8 +85,8 @@ public class VehicleDAO {
 
             int generatedVehicleId = -1;
 
-            // Langkah A: Masukkan rekod ke dalam jadual VEHICLE dan dapatkan VEHICLE_ID yang dijana Oracle
-            try (PreparedStatement psVeh = conn.prepareStatement(insertVehicleSql, new String[]{"VEHICLE_ID"})) {
+            // Langkah A: Masukkan rekod ke dalam jadual VEHICLE dan dapatkan vehicle_id yang dijana PostgreSQL
+            try (PreparedStatement psVeh = conn.prepareStatement(insertVehicleSql, new String[]{"vehicle_id"})) {
                 psVeh.setInt(1, v.getCustomerId());
                 psVeh.setString(2, v.getPlateNumber().trim().toUpperCase());
                 psVeh.setString(3, v.getVehicleType());

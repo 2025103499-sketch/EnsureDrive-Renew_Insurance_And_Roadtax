@@ -17,10 +17,10 @@ public class RenewalDAO {
 
     private void ensureRenewalSchema(Connection conn) {
         String[] alterStatements = {
-            "ALTER TABLE RENEWAL ADD (STATUS VARCHAR2(50) DEFAULT 'Pending Review')",
-            "ALTER TABLE RENEWAL ADD (PREVIOUS_RENEWAL_ID NUMBER)",
-            "ALTER TABLE RENEWAL ADD (RENEWAL_TYPE VARCHAR2(50) DEFAULT 'INSURANCE')",
-            "ALTER TABLE RENEWAL ADD (PICKUP_NOTES VARCHAR2(500))"
+            "ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS STATUS VARCHAR(50) DEFAULT 'Pending Review'",
+            "ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS PREVIOUS_RENEWAL_ID INTEGER",
+            "ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS RENEWAL_TYPE VARCHAR(50) DEFAULT 'INSURANCE'",
+            "ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS PICKUP_NOTES VARCHAR(500)"
         };
         for (String sql : alterStatements) {
             try (Statement st = conn.createStatement()) {
@@ -58,7 +58,7 @@ public class RenewalDAO {
     // 1. Semak sama ada kenderaan sudah mempunyai permohonan aktif
     public boolean hasActiveApplication(int vehicleId) throws SQLException {
         String sql = "SELECT 1 FROM RENEWAL WHERE VEHICLE_ID = ? " +
-                     "AND UPPER(NVL(STATUS, 'PENDING REVIEW')) IN (" +
+                     "AND UPPER(COALESCE(STATUS, 'PENDING REVIEW')) IN (" +
                      "'PENDING REVIEW', 'PENDING', 'WAITING FOR ADMIN VERIFICATION', " +
                      "'WAITING FOR CUSTOMER CONFIRMATION', 'APPROVED', 'PAYMENT REQUIRED', 'PAYMENT COMPLETED')";
         try (Connection conn = DBConnection.getConnection()) {
@@ -101,7 +101,7 @@ public class RenewalDAO {
     // 3. Dapatkan RENEWAL_ID terdahulu yang telah selesai bagi kenderaan tersebut
     private Integer getLastCompletedRenewalId(Connection conn, int vehicleId) {
         String sql = "SELECT RENEWAL_ID FROM RENEWAL WHERE VEHICLE_ID = ? " +
-                     "AND UPPER(NVL(STATUS, '')) IN ('COMPLETED', 'RENEWAL COMPLETED') ORDER BY RENEWAL_ID DESC";
+                     "AND UPPER(COALESCE(STATUS, '')) IN ('COMPLETED', 'RENEWAL COMPLETED') ORDER BY RENEWAL_ID DESC";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, vehicleId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -135,7 +135,7 @@ public class RenewalDAO {
             Integer latestInsuranceId = getLatestInsuranceId(conn, vehicleId);
             Integer previousRenewalId = getLastCompletedRenewalId(conn, vehicleId);
 
-            try (PreparedStatement ps = conn.prepareStatement(insertSql, new String[]{"RENEWAL_ID"})) {
+            try (PreparedStatement ps = conn.prepareStatement(insertSql, new String[]{"renewal_id"})) {
                 ps.setInt(1, customerId);
                 ps.setInt(2, vehicleId);
 

@@ -106,9 +106,9 @@ public class TrackerDAO {
 
     private Set<String> getTableColumns(Connection conn, String tableName) {
         Set<String> cols = new HashSet<>();
-        String sql = "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = ?";
+        String sql = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = LOWER(?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, tableName.toUpperCase());
+            ps.setString(1, tableName);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     cols.add(rs.getString(1).toUpperCase());
@@ -120,9 +120,9 @@ public class TrackerDAO {
 
     private void ensureSchema(Connection conn) {
         String[] alters = {
-            "ALTER TABLE RENEWAL ADD (PICKUP_NOTES VARCHAR2(500))",
-            "ALTER TABLE RENEWAL ADD (ADMIN_NOTES VARCHAR2(1000))",
-            "ALTER TABLE RENEWAL ADD (RENEWAL_TYPE VARCHAR2(50) DEFAULT 'INSURANCE')"
+            "ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS PICKUP_NOTES VARCHAR(500)",
+            "ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS ADMIN_NOTES VARCHAR(1000)",
+            "ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS RENEWAL_TYPE VARCHAR(50) DEFAULT 'INSURANCE'"
         };
         for (String sql : alters) {
             try (Statement st = conn.createStatement()) {
@@ -141,15 +141,15 @@ public class TrackerDAO {
 
             StringBuilder sql = new StringBuilder();
             sql.append("SELECT r.RENEWAL_ID, r.CUSTOMER_ID, r.VEHICLE_ID, r.RENEWAL_DATE, ");
-            sql.append("NVL(r.STATUS, 'Pending Review') AS STATUS, ");
-            sql.append(renCols.contains("RENEWAL_TYPE") ? "NVL(r.RENEWAL_TYPE, 'INSURANCE') AS RENEWAL_TYPE, " : "'INSURANCE' AS RENEWAL_TYPE, ");
+            sql.append("COALESCE(r.STATUS, 'Pending Review') AS STATUS, ");
+            sql.append(renCols.contains("RENEWAL_TYPE") ? "COALESCE(r.RENEWAL_TYPE, 'INSURANCE') AS RENEWAL_TYPE, " : "'INSURANCE' AS RENEWAL_TYPE, ");
             sql.append(renCols.contains("PICKUP_NOTES") ? "r.PICKUP_NOTES, " : "NULL AS PICKUP_NOTES, ");
             sql.append(renCols.contains("ADMIN_NOTES") ? "r.ADMIN_NOTES, " : "NULL AS ADMIN_NOTES, ");
             sql.append("v.PLATE_NUMBER, v.BRAND, v.MODEL, ");
             sql.append(vehCols.contains("INSURANCE_EXPIRY") ? "v.INSURANCE_EXPIRY, " : "NULL AS INSURANCE_EXPIRY, ");
             sql.append(vehCols.contains("ROADTAX_EXPIRY") ? "v.ROADTAX_EXPIRY, " :
                        (vehCols.contains("ROAD_TAX_EXPIRY") ? "v.ROAD_TAX_EXPIRY AS ROADTAX_EXPIRY, " : "NULL AS ROADTAX_EXPIRY, "));
-            sql.append("i.INSURANCE_TYPE, i.COVERAGE_TYPE, NVL(i.PRICE_PER_YEAR, 0) AS PRICE_PER_YEAR ");
+            sql.append("i.INSURANCE_TYPE, i.COVERAGE_TYPE, COALESCE(i.PRICE_PER_YEAR, 0) AS PRICE_PER_YEAR ");
             sql.append("FROM RENEWAL r ");
             sql.append("JOIN VEHICLE v ON r.VEHICLE_ID = v.VEHICLE_ID ");
             sql.append("LEFT JOIN INSURANCE i ON r.INSURANCE_ID = i.INSURANCE_ID ");
@@ -202,7 +202,7 @@ public class TrackerDAO {
         String sql = "SELECT " + amountCol + " AS AMT" +
                      (methodCol != null ? ", " + methodCol + " AS MTD" : ", 'Online Banking' AS MTD") +
                      (dateCol != null ? ", " + dateCol + " AS PDT" : ", NULL AS PDT") +
-                     " FROM PAYMENT WHERE RENEWAL_ID = ? ORDER BY ROWNUM DESC";
+                     " FROM PAYMENT WHERE RENEWAL_ID = ? ORDER BY PAYMENT_ID DESC LIMIT 1";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setInt(1, item.getRenewalId());
             try (ResultSet rs = ps.executeQuery()) {

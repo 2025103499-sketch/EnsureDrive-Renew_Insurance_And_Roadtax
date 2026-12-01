@@ -15,10 +15,9 @@ import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import com.ensuredrive.model.RenewalDocument;
 import com.ensuredrive.util.DBConnection;
-import java.util.HashSet;
-import java.util.Set;
 
 public class AdminDAO {
 
@@ -582,7 +581,7 @@ public class AdminDAO {
 
     public AdminAppDetail getRenewalApplicationById(int renewalId) throws SQLException {
         String sql = "SELECT r.*, " +
-                     "c.NAME AS CUST_NAME, c.PHONE_NUM, c.EMAIL, c.ADDRESS, c.IC_NUM, " +
+                     "c.NAME AS CUST_NAME, c.PHONE_NUM, c.EMAIL, c.ADDRESS, c.IDENTITY_CARD_NUM, " +
                      "v.PLATE_NUMBER, v.BRAND, v.MODEL, v.VEHICLE_YEAR, v.VEHICLE_TYPE, " +
                      "i.INSURANCE_TYPE, i.COVERAGE_TYPE, i.POLICY_PERIOD, i.NCD, i.PRICE_PER_YEAR, i.EXPIRY_DATE, i.START_DATE " +
                      "FROM RENEWAL r " +
@@ -605,7 +604,7 @@ public class AdminDAO {
                 d.setCustomerPhone(rs.getString("PHONE_NUM"));
                 d.setCustomerEmail(rs.getString("EMAIL"));
                 d.setCustomerAddress(rs.getString("ADDRESS") != null ? rs.getString("ADDRESS") : "—");
-                d.setCustomerIcNumber(rs.getString("IC_NUM") != null ? rs.getString("IC_NUM") : "—");
+                d.setCustomerIcNumber(rs.getString("IDENTITY_CARD_NUM") != null ? rs.getString("IDENTITY_CARD_NUM") : "—");
                 d.setCustomerGender(hasColumn(rs, "GENDER") && rs.getString("GENDER") != null ? rs.getString("GENDER") : "Malaysian Citizen");
                 d.setCustomerAge(hasColumn(rs, "AGE") && rs.getInt("AGE") > 0 ? rs.getInt("AGE") : 30);
                 d.setCustomerIdType(hasColumn(rs, "ID_TYPE") && rs.getString("ID_TYPE") != null ? rs.getString("ID_TYPE") : "MyKad (IC)");
@@ -697,7 +696,6 @@ public class AdminDAO {
         return approveApplication(renewalId, company, plan, premium, null);
     }
 
- // Kemas kini kaedah approveApplication dalam AdminDAO.java
     public boolean approveApplication(int renewalId, String company, String plan, double premium, String notes) throws SQLException {
         String getRenSql = "SELECT CUSTOMER_ID, VEHICLE_ID, INSURANCE_ID FROM RENEWAL WHERE RENEWAL_ID = ?";
 
@@ -739,8 +737,8 @@ public class AdminDAO {
                     }
                 } else {
                     String insSql = "INSERT INTO INSURANCE (VEHICLE_ID, INSURANCE_TYPE, COVERAGE_TYPE, PRICE_PER_YEAR, EXPIRY_DATE) " +
-                                    "VALUES (?, ?, ?, ?, ADD_MONTHS(SYSDATE, 12))";
-                    try (PreparedStatement ps = conn.prepareStatement(insSql, new String[]{"INSURANCE_ID"})) {
+                                    "VALUES (?, ?, ?, ?, CURRENT_DATE + INTERVAL '12 months')";
+                    try (PreparedStatement ps = conn.prepareStatement(insSql, new String[]{"insurance_id"})) {
                         ps.setInt(1, vehicleId);
                         ps.setString(2, safeCompany);
                         ps.setString(3, safePlan);
@@ -790,11 +788,11 @@ public class AdminDAO {
         }
     }
 
-    // Sisipkan notifikasi ke jadual NOTIFICATION mengikut lajur sebenar yang wujud dalam Oracle
+    // Sisipkan notifikasi ke jadual NOTIFICATION mengikut lajur sebenar yang wujud dalam PostgreSQL
     private void insertCustomerNotification(Connection conn, int customerId, int renewalId, String title, String message) {
         Set<String> cols = new HashSet<>();
         try (PreparedStatement ps = conn.prepareStatement(
-                "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = 'NOTIFICATION'");
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = 'notification'");
              ResultSet rs = ps.executeQuery()) {
             while (rs.next()) {
                 cols.add(rs.getString(1).toUpperCase());
@@ -828,7 +826,11 @@ public class AdminDAO {
             placeholders.add("?");
             params.add(message);
         }
-        if (cols.contains("NOTIFICATION_TYPE")) {
+        if (cols.contains("NOTIF_TYPE")) {
+            colNames.add("NOTIF_TYPE");
+            placeholders.add("?");
+            params.add("approval");
+        } else if (cols.contains("NOTIFICATION_TYPE")) {
             colNames.add("NOTIFICATION_TYPE");
             placeholders.add("?");
             params.add("approval");
@@ -849,10 +851,10 @@ public class AdminDAO {
         }
         if (cols.contains("CREATED_AT")) {
             colNames.add("CREATED_AT");
-            placeholders.add("SYSDATE");
+            placeholders.add("CURRENT_TIMESTAMP");
         } else if (cols.contains("NOTIFICATION_DATE")) {
             colNames.add("NOTIFICATION_DATE");
-            placeholders.add("SYSDATE");
+            placeholders.add("CURRENT_TIMESTAMP");
         }
 
         String sql = "INSERT INTO NOTIFICATION (" + String.join(", ", colNames) + ") VALUES (" + String.join(", ", placeholders) + ")";
@@ -905,7 +907,7 @@ public class AdminDAO {
                 psUpd.executeUpdate();
             }
 
-            try (PreparedStatement psOpt = conn.prepareStatement("UPDATE RENEWAL SET REJECTION_REASON = ?, UPDATED_DATE = SYSDATE WHERE RENEWAL_ID = ?")) {
+            try (PreparedStatement psOpt = conn.prepareStatement("UPDATE RENEWAL SET REJECTION_REASON = ?, UPDATED_DATE = CURRENT_DATE WHERE RENEWAL_ID = ?")) {
                 psOpt.setString(1, reason);
                 psOpt.setInt(2, renewalId);
                 psOpt.executeUpdate();
@@ -937,7 +939,7 @@ public class AdminDAO {
                 ps.setInt(1, renewalId);
                 ps.executeUpdate();
             }
-            try (PreparedStatement psOpt = conn.prepareStatement("UPDATE RENEWAL SET WHATSAPP_SENT = 1, UPDATED_DATE = SYSDATE WHERE RENEWAL_ID = ?")) {
+            try (PreparedStatement psOpt = conn.prepareStatement("UPDATE RENEWAL SET WHATSAPP_SENT = 1, UPDATED_DATE = CURRENT_DATE WHERE RENEWAL_ID = ?")) {
                 psOpt.setInt(1, renewalId);
                 psOpt.executeUpdate();
             } catch (SQLException ignored) {}
@@ -946,7 +948,7 @@ public class AdminDAO {
     }
 
     public boolean saveAdminNotes(int renewalId, String notes) {
-        String sql = "UPDATE RENEWAL SET ADMIN_NOTES = ?, UPDATED_DATE = SYSDATE WHERE RENEWAL_ID = ?";
+        String sql = "UPDATE RENEWAL SET ADMIN_NOTES = ?, UPDATED_DATE = CURRENT_DATE WHERE RENEWAL_ID = ?";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, notes);
@@ -956,25 +958,25 @@ public class AdminDAO {
             return false;
         }
     }
-    
+
     public void saveRenewalDocument(int renewalId, String docType, String fileName, String fileUrl) {
         String[] ddlList = {
-            "CREATE TABLE RENEWAL_DOCUMENT (" +
-            "DOC_ID NUMBER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, " +
-            "RENEWAL_ID NUMBER NOT NULL, " +
-            "DOC_TYPE VARCHAR2(100), " +
-            "FILE_NAME VARCHAR2(255), " +
-            "FILE_URL VARCHAR2(500), " +
-            "UPLOADED_AT DATE DEFAULT SYSDATE)"
+            "CREATE TABLE IF NOT EXISTS RENEWAL_DOCUMENT (" +
+            "DOC_ID INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY, " +
+            "RENEWAL_ID INTEGER NOT NULL, " +
+            "DOC_TYPE VARCHAR(100), " +
+            "FILE_NAME VARCHAR(255), " +
+            "FILE_URL VARCHAR(500), " +
+            "UPLOADED_AT DATE DEFAULT CURRENT_DATE)"
         };
         try (Connection conn = DBConnection.getConnection()) {
             for (String ddl : ddlList) {
-                try (java.sql.Statement st = conn.createStatement()) {
+                try (Statement st = conn.createStatement()) {
                     st.executeUpdate(ddl);
                 } catch (SQLException ignored) {}
             }
             String sql = "INSERT INTO RENEWAL_DOCUMENT (RENEWAL_ID, DOC_TYPE, FILE_NAME, FILE_URL, UPLOADED_AT) " +
-                         "VALUES (?, ?, ?, ?, SYSDATE)";
+                         "VALUES (?, ?, ?, ?, CURRENT_DATE)";
             try (PreparedStatement ps = conn.prepareStatement(sql)) {
                 ps.setInt(1, renewalId);
                 ps.setString(2, docType);
@@ -996,7 +998,7 @@ public class AdminDAO {
         String updateRenSql = "UPDATE RENEWAL SET STATUS = 'Renewal Completed' WHERE RENEWAL_ID = ?";
         String updateInsSql = "UPDATE INSURANCE SET START_DATE = ?, EXPIRY_DATE = ? WHERE INSURANCE_ID = ?";
         String insertDocSql = "INSERT INTO DOCUMENT (RENEWAL_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, FILE_SIZE, UPLOAD_DATE) " +
-                              "VALUES (?, ?, ?, ?, ?, SYSDATE)";
+                              "VALUES (?, ?, ?, ?, ?, CURRENT_DATE)";
 
         Connection conn = null;
         try {
@@ -1042,7 +1044,7 @@ public class AdminDAO {
             }
 
             try (PreparedStatement psOpt = conn.prepareStatement(
-                    "UPDATE RENEWAL SET COMPLETION_DATE = ?, ROADTAX_EXPIRY_DATE = ?, UPDATED_DATE = SYSDATE WHERE RENEWAL_ID = ?")) {
+                    "UPDATE RENEWAL SET COMPLETION_DATE = ?, ROADTAX_EXPIRY_DATE = ?, UPDATED_DATE = CURRENT_DATE WHERE RENEWAL_ID = ?")) {
                 psOpt.setDate(1, compDate);
                 psOpt.setDate(2, rtExp);
                 psOpt.setInt(3, renewalId);
@@ -1116,7 +1118,7 @@ public class AdminDAO {
                 psUpd.executeUpdate();
             }
 
-            try (PreparedStatement psOpt = conn.prepareStatement("UPDATE RENEWAL SET UPDATED_DATE = SYSDATE WHERE RENEWAL_ID = ?")) {
+            try (PreparedStatement psOpt = conn.prepareStatement("UPDATE RENEWAL SET UPDATED_DATE = CURRENT_DATE WHERE RENEWAL_ID = ?")) {
                 psOpt.setInt(1, renewalId);
                 psOpt.executeUpdate();
             } catch (SQLException ignored) {}
@@ -1163,7 +1165,7 @@ public class AdminDAO {
                                "WHERE r.RENEWAL_ID = ?";
 
         String insertDocSql = "INSERT INTO DOCUMENT (RENEWAL_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, FILE_SIZE, UPLOAD_DATE) " +
-                              "VALUES (?, ?, ?, ?, ?, SYSDATE)";
+                              "VALUES (?, ?, ?, ?, ?, CURRENT_DATE)";
 
         Connection conn = null;
         try {
@@ -1294,7 +1296,7 @@ public class AdminDAO {
                 rec.setName(rs.getString("NAME") != null ? rs.getString("NAME") : "Customer");
                 rec.setEmail(rs.getString("EMAIL") != null ? rs.getString("EMAIL") : "—");
                 rec.setPhone(rs.getString("PHONE_NUM") != null ? rs.getString("PHONE_NUM") : "—");
-                rec.setIcNumber(rs.getString("IC_NUM") != null ? rs.getString("IC_NUM") : "—");
+                rec.setIcNumber(rs.getString("IDENTITY_CARD_NUM") != null ? rs.getString("IDENTITY_CARD_NUM") : "—");
                 rec.setAddress(rs.getString("ADDRESS") != null ? rs.getString("ADDRESS") : "—");
                 rec.setGender(hasColumn(rs, "GENDER") && rs.getString("GENDER") != null ? rs.getString("GENDER") : "Male");
                 rec.setAge(hasColumn(rs, "AGE") && rs.getInt("AGE") > 0 ? rs.getInt("AGE") : 30);
@@ -1368,7 +1370,7 @@ public class AdminDAO {
                 detail.setName(rs.getString("NAME") != null ? rs.getString("NAME") : "");
                 detail.setEmail(rs.getString("EMAIL") != null ? rs.getString("EMAIL") : "");
                 detail.setPhone(rs.getString("PHONE_NUM") != null ? rs.getString("PHONE_NUM") : "");
-                detail.setIcNumber(rs.getString("IC_NUM") != null ? rs.getString("IC_NUM") : "");
+                detail.setIcNumber(rs.getString("IDENTITY_CARD_NUM") != null ? rs.getString("IDENTITY_CARD_NUM") : "");
                 detail.setAddress(rs.getString("ADDRESS") != null ? rs.getString("ADDRESS") : "");
                 detail.setGender(hasColumn(rs, "GENDER") && rs.getString("GENDER") != null ? rs.getString("GENDER") : "Male");
                 detail.setAge(hasColumn(rs, "AGE") && rs.getInt("AGE") > 0 ? rs.getInt("AGE") : 30);
@@ -1407,7 +1409,7 @@ public class AdminDAO {
 
     public boolean updateCustomerProfile(int customerId, String name, String phone, String email,
                                          String gender, int age, String idNumber, String address) throws SQLException {
-        String coreSql = "UPDATE CUSTOMER SET NAME = ?, PHONE_NUM = ?, EMAIL = ?, IC_NUM = ?, ADDRESS = ? WHERE CUSTOMER_ID = ?";
+        String coreSql = "UPDATE CUSTOMER SET NAME = ?, PHONE_NUM = ?, EMAIL = ?, IDENTITY_CARD_NUM = ?, ADDRESS = ? WHERE CUSTOMER_ID = ?";
 
         try (Connection conn = DBConnection.getConnection()) {
             boolean updated;
@@ -1612,7 +1614,7 @@ public class AdminDAO {
 
         try (Connection conn = DBConnection.getConnection()) {
             try (Statement st = conn.createStatement()) {
-                st.executeUpdate("ALTER TABLE EMPLOYEE ADD (STATUS VARCHAR2(20) DEFAULT 'Active')");
+                st.executeUpdate("ALTER TABLE EMPLOYEE ADD COLUMN IF NOT EXISTS STATUS VARCHAR(20) DEFAULT 'Active'");
             } catch (SQLException ignored) {}
 
             String currentStatus = "Active";
@@ -1639,44 +1641,15 @@ public class AdminDAO {
     // ══════════════════════════════════════════════════════════════════════════
 
     private void ensureAdminNotificationTable(Connection conn) {
-        String createSql = "CREATE TABLE ADMIN_NOTIFICATION (" +
-                           "NOTIF_ID NUMBER GENERATED BY DEFAULT ON NULL AS IDENTITY PRIMARY KEY, " +
-                           "TITLE VARCHAR2(200) NOT NULL, " +
-                           "MESSAGE VARCHAR2(1000) NOT NULL, " +
-                           "NOTIF_TYPE VARCHAR2(30) DEFAULT 'info', " +
-                           "IS_READ NUMBER(1) DEFAULT 0, " +
+        String createSql = "CREATE TABLE IF NOT EXISTS ADMIN_NOTIFICATION (" +
+                           "NOTIF_ID INTEGER GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                           "TITLE VARCHAR(200) NOT NULL, " +
+                           "MESSAGE VARCHAR(1000) NOT NULL, " +
+                           "NOTIF_TYPE VARCHAR(30) DEFAULT 'info', " +
+                           "IS_READ INTEGER DEFAULT 0, " +
                            "CREATED_AT TIMESTAMP DEFAULT CURRENT_TIMESTAMP)";
         try (Statement st = conn.createStatement()) {
             st.executeUpdate(createSql);
-
-            String seedSql = "INSERT INTO ADMIN_NOTIFICATION (TITLE, MESSAGE, NOTIF_TYPE, IS_READ) VALUES (?, ?, ?, ?)";
-            try (PreparedStatement ps = conn.prepareStatement(seedSql)) {
-                ps.setString(1, "New Renewal Application Submitted (REN-005)");
-                ps.setString(2, "Ahmad Razif submitted a Comprehensive renewal request for VKA 8821 (Allianz). Review documents to issue quotation.");
-                ps.setString(3, "warning");
-                ps.setInt(4, 0);
-                ps.addBatch();
-
-                ps.setString(1, "Customer Completed Payment (REN-004)");
-                ps.setString(2, "Siti Nurhaliza completed FPX payment of RM 680.00 for JRT 4410 (Zurich Takaful). Ready for policy settlement.");
-                ps.setString(3, "success");
-                ps.setInt(4, 0);
-                ps.addBatch();
-
-                ps.setString(1, "Additional Document Uploaded (REN-003)");
-                ps.setString(2, "Mohd Farizal uploaded Vehicle Ownership Certificate (VOC) for WXY 1920.");
-                ps.setString(3, "info");
-                ps.setInt(4, 0);
-                ps.addBatch();
-
-                ps.setString(1, "Policy Renewal Completed (REN-001)");
-                ps.setString(2, "Cover note and road tax receipt for BNM 3309 have been issued and sent to Nurul Ain.");
-                ps.setString(3, "success");
-                ps.setInt(4, 1);
-                ps.addBatch();
-
-                ps.executeBatch();
-            }
         } catch (SQLException ignored) {}
     }
 
@@ -1750,8 +1723,8 @@ public class AdminDAO {
 
     private void ensureEmployeeProfileColumns(Connection conn) {
         String[] alterStatements = {
-            "ALTER TABLE EMPLOYEE ADD (PHONE_NUM VARCHAR2(30))",
-            "ALTER TABLE EMPLOYEE ADD (PROFILE_PIC VARCHAR2(500))"
+            "ALTER TABLE EMPLOYEE ADD COLUMN IF NOT EXISTS PHONE_NUM VARCHAR(30)",
+            "ALTER TABLE EMPLOYEE ADD COLUMN IF NOT EXISTS PROFILE_PIC VARCHAR(500)"
         };
         for (String sql : alterStatements) {
             try (Statement st = conn.createStatement()) {
