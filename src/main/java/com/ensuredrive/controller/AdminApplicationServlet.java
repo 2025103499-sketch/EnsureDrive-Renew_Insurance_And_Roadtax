@@ -11,6 +11,7 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Savepoint;
 import java.sql.Statement;
 import java.text.DecimalFormat;
 import java.time.LocalDate;
@@ -96,7 +97,6 @@ public class AdminApplicationServlet extends HttpServlet {
             }
         }
 
-        // Pastikan lajur STATUS cukup panjang dan tiada check constraint lama menyekat nilai status baharu
         try (Statement stFix = conn.createStatement()) {
             stFix.executeUpdate("ALTER TABLE RENEWAL ALTER COLUMN STATUS TYPE VARCHAR(50)");
         } catch (SQLException ignored) {}
@@ -112,7 +112,6 @@ public class AdminApplicationServlet extends HttpServlet {
             }
         } catch (SQLException ignored) {}
 
-        // Buang sebarang trigger lama daripada migrasi Oracle pada RENEWAL & PAYMENT yang menimpa status
         try (PreparedStatement psTrg = conn.prepareStatement(
                 "SELECT tgname, tgrelid::regclass::text FROM pg_trigger " +
                 "WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('renewal', 'payment')");
@@ -173,14 +172,23 @@ public class AdminApplicationServlet extends HttpServlet {
         if (cols.contains("STATUS")) { colNames.add("STATUS"); placeholders.add("?"); params.add("Unread"); }
 
         String sql = "INSERT INTO NOTIFICATION (" + String.join(", ", colNames) + ") VALUES (" + String.join(", ", placeholders) + ")";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            for (int i = 0; i < params.size(); i++) {
-                Object p = params.get(i);
-                if (p instanceof Integer) ps.setInt(i + 1, (Integer) p);
-                else ps.setString(i + 1, p.toString());
+        Savepoint sp = null;
+        try {
+            sp = conn.setSavepoint();
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                for (int i = 0; i < params.size(); i++) {
+                    Object p = params.get(i);
+                    if (p instanceof Integer) ps.setInt(i + 1, (Integer) p);
+                    else ps.setString(i + 1, p.toString());
+                }
+                ps.executeUpdate();
             }
-            ps.executeUpdate();
-        } catch (SQLException ignored) {}
+            conn.releaseSavepoint(sp);
+        } catch (SQLException ignored) {
+            if (sp != null) {
+                try { conn.rollback(sp); } catch (SQLException ignored2) {}
+            }
+        }
     }
 
     private void syncPaymentTableCompleted(Connection conn, int renewalId) {
@@ -189,11 +197,16 @@ public class AdminApplicationServlet extends HttpServlet {
 
         String[] candidates = {"Completed", "COMPLETED", "PAID"};
         for (String val : candidates) {
+            Savepoint sp = null;
             try {
+                sp = conn.setSavepoint();
                 List<String> sets = new ArrayList<>();
                 if (payCols.contains("PAYMENT_STATUS")) sets.add("PAYMENT_STATUS = ?");
                 if (payCols.contains("STATUS")) sets.add("STATUS = ?");
-                if (sets.isEmpty()) return;
+                if (sets.isEmpty()) {
+                    conn.releaseSavepoint(sp);
+                    return;
+                }
 
                 String sql = "UPDATE PAYMENT SET " + String.join(", ", sets) + " WHERE RENEWAL_ID = ?";
                 try (PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -203,8 +216,12 @@ public class AdminApplicationServlet extends HttpServlet {
                     ps.setInt(idx, renewalId);
                     ps.executeUpdate();
                 }
+                conn.releaseSavepoint(sp);
                 return;
             } catch (SQLException ex) {
+                if (sp != null) {
+                    try { conn.rollback(sp); } catch (SQLException ignored) {}
+                }
                 if (!"23514".equals(ex.getSQLState())) break;
             }
         }
@@ -277,14 +294,23 @@ public class AdminApplicationServlet extends HttpServlet {
         }
 
         String sql = "INSERT INTO DOCUMENT (" + String.join(", ", colNames) + ") VALUES (" + String.join(", ", placeholders) + ")";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            for (int i = 0; i < params.size(); i++) {
-                Object p = params.get(i);
-                if (p instanceof Integer) ps.setInt(i + 1, (Integer) p);
-                else ps.setString(i + 1, p.toString());
+        Savepoint sp = null;
+        try {
+            sp = conn.setSavepoint();
+            try (PreparedStatement ps = conn.prepareStatement(sql)) {
+                for (int i = 0; i < params.size(); i++) {
+                    Object p = params.get(i);
+                    if (p instanceof Integer) ps.setInt(i + 1, (Integer) p);
+                    else ps.setString(i + 1, p.toString());
+                }
+                ps.executeUpdate();
             }
-            ps.executeUpdate();
-        } catch (SQLException ignored) {}
+            conn.releaseSavepoint(sp);
+        } catch (SQLException ignored) {
+            if (sp != null) {
+                try { conn.rollback(sp); } catch (SQLException ignored2) {}
+            }
+        }
     }
 
     @Override
@@ -317,345 +343,355 @@ public class AdminApplicationServlet extends HttpServlet {
         DecimalFormat df = new DecimalFormat("#,##0.00");
 
         try (Connection conn = DBConnection.getConnection()) {
-            // Jalankan DDL & buang trigger/kekangan lama sebelum memulakan transaksi
             ensureSchemaColumns(conn);
             conn.setAutoCommit(false);
 
-            int customerId = 0;
-            int vehicleId = 0;
-            Integer insuranceId = null;
-            String plateNumber = "";
-            String currentStatus = "Pending Review";
+            try {
+                int customerId = 0;
+                int vehicleId = 0;
+                Integer insuranceId = null;
+                String plateNumber = "";
+                String currentStatus = "Pending Review";
 
-            String infoSql = "SELECT r.CUSTOMER_ID, r.VEHICLE_ID, r.INSURANCE_ID, COALESCE(r.STATUS, 'Pending Review') AS STATUS, v.PLATE_NUMBER " +
-                             "FROM RENEWAL r JOIN VEHICLE v ON r.VEHICLE_ID = v.VEHICLE_ID WHERE r.RENEWAL_ID = ?";
-            try (PreparedStatement psInfo = conn.prepareStatement(infoSql)) {
-                psInfo.setInt(1, renewalId);
-                try (ResultSet rs = psInfo.executeQuery()) {
-                    if (rs.next()) {
-                        customerId = rs.getInt("CUSTOMER_ID");
-                        vehicleId = rs.getInt("VEHICLE_ID");
-                        int insVal = rs.getInt("INSURANCE_ID");
-                        if (!rs.wasNull() && insVal > 0) insuranceId = insVal;
-                        currentStatus = rs.getString("STATUS") != null ? rs.getString("STATUS") : "Pending Review";
-                        plateNumber = rs.getString("PLATE_NUMBER") != null ? rs.getString("PLATE_NUMBER") : "";
+                String infoSql = "SELECT r.CUSTOMER_ID, r.VEHICLE_ID, r.INSURANCE_ID, COALESCE(r.STATUS, 'Pending Review') AS STATUS, v.PLATE_NUMBER " +
+                                 "FROM RENEWAL r JOIN VEHICLE v ON r.VEHICLE_ID = v.VEHICLE_ID WHERE r.RENEWAL_ID = ?";
+                try (PreparedStatement psInfo = conn.prepareStatement(infoSql)) {
+                    psInfo.setInt(1, renewalId);
+                    try (ResultSet rs = psInfo.executeQuery()) {
+                        if (rs.next()) {
+                            customerId = rs.getInt("CUSTOMER_ID");
+                            vehicleId = rs.getInt("VEHICLE_ID");
+                            int insVal = rs.getInt("INSURANCE_ID");
+                            if (!rs.wasNull() && insVal > 0) insuranceId = insVal;
+                            currentStatus = rs.getString("STATUS") != null ? rs.getString("STATUS") : "Pending Review";
+                            plateNumber = rs.getString("PLATE_NUMBER") != null ? rs.getString("PLATE_NUMBER") : "";
+                        }
                     }
                 }
-            }
 
-            int currentStage = getWorkflowStage(currentStatus);
+                int currentStage = getWorkflowStage(currentStatus);
 
-            // ── LANGKAH 1: APPROVE & SEND QUOTATION ──
-            if ("approveQuotation".equals(action)) {
-                if (currentStage != 1) {
-                    conn.rollback();
-                    setFlashError(session, "Quotation can only be sent while status is 'Pending Review'.");
-                    response.sendRedirect(ctx + redirect);
-                    return;
-                }
+                // ── LANGKAH 1: APPROVE & SEND QUOTATION ──
+                if ("approveQuotation".equals(action)) {
+                    if (currentStage != 1) {
+                        conn.rollback();
+                        setFlashError(session, "Quotation can only be sent while status is 'Pending Review'.");
+                        response.sendRedirect(ctx + redirect);
+                        return;
+                    }
 
-                String insuranceType = request.getParameter("insuranceType");
-                String coverageType = request.getParameter("coverageType");
-                String policyPeriod = request.getParameter("policyPeriod");
-                String totalAmountStr = request.getParameter("totalAmount");
-                String quotationNote = request.getParameter("quotationNote");
-                String openWhatsApp = request.getParameter("openWhatsApp");
+                    String insuranceType = request.getParameter("insuranceType");
+                    String coverageType = request.getParameter("coverageType");
+                    String policyPeriod = request.getParameter("policyPeriod");
+                    String totalAmountStr = request.getParameter("totalAmount");
+                    String quotationNote = request.getParameter("quotationNote");
+                    String openWhatsApp = request.getParameter("openWhatsApp");
 
-                double totalAmount = 0.0;
-                try { totalAmount = Double.parseDouble(totalAmountStr.trim()); } catch (Exception e) { totalAmount = 0.0; }
+                    double totalAmount = 0.0;
+                    try { totalAmount = Double.parseDouble(totalAmountStr.trim()); } catch (Exception e) { totalAmount = 0.0; }
 
-                if (insuranceType == null || insuranceType.trim().isEmpty() || totalAmount <= 0) {
-                    conn.rollback();
-                    setFlashError(session, "Please select an Insurance Provider and enter a valid Total Amount.");
-                    response.sendRedirect(ctx + redirect);
-                    return;
-                }
+                    if (insuranceType == null || insuranceType.trim().isEmpty() || totalAmount <= 0) {
+                        conn.rollback();
+                        setFlashError(session, "Please select an Insurance Provider and enter a valid Total Amount.");
+                        response.sendRedirect(ctx + redirect);
+                        return;
+                    }
 
-                if (coverageType == null || coverageType.trim().isEmpty()) coverageType = "First Party (Comprehensive)";
-                if (policyPeriod == null || policyPeriod.trim().isEmpty()) policyPeriod = "1 Year";
+                    if (coverageType == null || coverageType.trim().isEmpty()) coverageType = "First Party (Comprehensive)";
+                    if (policyPeriod == null || policyPeriod.trim().isEmpty()) policyPeriod = "1 Year";
 
-                Set<String> insCols = getColumns(conn, "INSURANCE");
-                if (insuranceId != null && insuranceId > 0) {
-                    List<String> sets = new ArrayList<>();
-                    List<Object> params = new ArrayList<>();
-                    if (insCols.contains("INSURANCE_TYPE")) { sets.add("INSURANCE_TYPE = ?"); params.add(insuranceType.trim()); }
-                    if (insCols.contains("COVERAGE_TYPE")) { sets.add("COVERAGE_TYPE = ?"); params.add(coverageType.trim()); }
-                    if (insCols.contains("POLICY_PERIOD")) { sets.add("POLICY_PERIOD = ?"); params.add(policyPeriod.trim()); }
-                    if (insCols.contains("PRICE_PER_YEAR")) { sets.add("PRICE_PER_YEAR = ?"); params.add(totalAmount); }
-                    if (insCols.contains("STATUS")) { sets.add("STATUS = ?"); params.add("Quoted"); }
+                    Set<String> insCols = getColumns(conn, "INSURANCE");
+                    if (insuranceId != null && insuranceId > 0) {
+                        List<String> sets = new ArrayList<>();
+                        List<Object> params = new ArrayList<>();
+                        if (insCols.contains("INSURANCE_TYPE")) { sets.add("INSURANCE_TYPE = ?"); params.add(insuranceType.trim()); }
+                        if (insCols.contains("COVERAGE_TYPE")) { sets.add("COVERAGE_TYPE = ?"); params.add(coverageType.trim()); }
+                        if (insCols.contains("POLICY_PERIOD")) { sets.add("POLICY_PERIOD = ?"); params.add(policyPeriod.trim()); }
+                        if (insCols.contains("PRICE_PER_YEAR")) { sets.add("PRICE_PER_YEAR = ?"); params.add(totalAmount); }
+                        if (insCols.contains("STATUS")) { sets.add("STATUS = ?"); params.add("Quoted"); }
 
-                    if (!sets.isEmpty()) {
-                        String updIns = "UPDATE INSURANCE SET " + String.join(", ", sets) + " WHERE INSURANCE_ID = ?";
-                        params.add(insuranceId);
-                        try (PreparedStatement psUpd = conn.prepareStatement(updIns)) {
+                        if (!sets.isEmpty()) {
+                            String updIns = "UPDATE INSURANCE SET " + String.join(", ", sets) + " WHERE INSURANCE_ID = ?";
+                            params.add(insuranceId);
+                            try (PreparedStatement psUpd = conn.prepareStatement(updIns)) {
+                                for (int i = 0; i < params.size(); i++) {
+                                    Object p = params.get(i);
+                                    if (p instanceof Integer) psUpd.setInt(i + 1, (Integer) p);
+                                    else if (p instanceof Double) psUpd.setDouble(i + 1, (Double) p);
+                                    else psUpd.setString(i + 1, p.toString());
+                                }
+                                psUpd.executeUpdate();
+                            }
+                        }
+                    } else {
+                        List<String> colNames = new ArrayList<>();
+                        List<String> placeholders = new ArrayList<>();
+                        List<Object> params = new ArrayList<>();
+
+                        if (insCols.contains("VEHICLE_ID") && vehicleId > 0) { colNames.add("VEHICLE_ID"); placeholders.add("?"); params.add(vehicleId); }
+                        if (insCols.contains("INSURANCE_TYPE")) { colNames.add("INSURANCE_TYPE"); placeholders.add("?"); params.add(insuranceType.trim()); }
+                        if (insCols.contains("COVERAGE_TYPE")) { colNames.add("COVERAGE_TYPE"); placeholders.add("?"); params.add(coverageType.trim()); }
+                        if (insCols.contains("POLICY_PERIOD")) { colNames.add("POLICY_PERIOD"); placeholders.add("?"); params.add(policyPeriod.trim()); }
+                        if (insCols.contains("PRICE_PER_YEAR")) { colNames.add("PRICE_PER_YEAR"); placeholders.add("?"); params.add(totalAmount); }
+                        if (insCols.contains("STATUS")) { colNames.add("STATUS"); placeholders.add("?"); params.add("Quoted"); }
+
+                        String insSql = "INSERT INTO INSURANCE (" + String.join(", ", colNames) + ") VALUES (" + String.join(", ", placeholders) + ")";
+                        try (PreparedStatement psIns = conn.prepareStatement(insSql)) {
                             for (int i = 0; i < params.size(); i++) {
                                 Object p = params.get(i);
-                                if (p instanceof Integer) psUpd.setInt(i + 1, (Integer) p);
-                                else if (p instanceof Double) psUpd.setDouble(i + 1, (Double) p);
-                                else psUpd.setString(i + 1, p.toString());
-                            }
-                            psUpd.executeUpdate();
-                        }
-                    }
-                } else {
-                    List<String> colNames = new ArrayList<>();
-                    List<String> placeholders = new ArrayList<>();
-                    List<Object> params = new ArrayList<>();
-
-                    if (insCols.contains("VEHICLE_ID") && vehicleId > 0) { colNames.add("VEHICLE_ID"); placeholders.add("?"); params.add(vehicleId); }
-                    if (insCols.contains("INSURANCE_TYPE")) { colNames.add("INSURANCE_TYPE"); placeholders.add("?"); params.add(insuranceType.trim()); }
-                    if (insCols.contains("COVERAGE_TYPE")) { colNames.add("COVERAGE_TYPE"); placeholders.add("?"); params.add(coverageType.trim()); }
-                    if (insCols.contains("POLICY_PERIOD")) { colNames.add("POLICY_PERIOD"); placeholders.add("?"); params.add(policyPeriod.trim()); }
-                    if (insCols.contains("PRICE_PER_YEAR")) { colNames.add("PRICE_PER_YEAR"); placeholders.add("?"); params.add(totalAmount); }
-                    if (insCols.contains("STATUS")) { colNames.add("STATUS"); placeholders.add("?"); params.add("Quoted"); }
-
-                    String insSql = "INSERT INTO INSURANCE (" + String.join(", ", colNames) + ") VALUES (" + String.join(", ", placeholders) + ")";
-                    try (PreparedStatement psIns = conn.prepareStatement(insSql)) {
-                        for (int i = 0; i < params.size(); i++) {
-                            Object p = params.get(i);
-                            if (p instanceof Integer) psIns.setInt(i + 1, (Integer) p);
-                            else if (p instanceof Double) psIns.setDouble(i + 1, (Double) p);
-                            else psIns.setString(i + 1, p.toString());
-                        }
-                        psIns.executeUpdate();
-                    }
-
-                    int newInsId = 0;
-                    try (PreparedStatement psMax = conn.prepareStatement("SELECT MAX(INSURANCE_ID) FROM INSURANCE");
-                         ResultSet rsMax = psMax.executeQuery()) {
-                        if (rsMax.next()) newInsId = rsMax.getInt(1);
-                    }
-                    if (newInsId > 0) {
-                        try (PreparedStatement psLink = conn.prepareStatement("UPDATE RENEWAL SET INSURANCE_ID = ? WHERE RENEWAL_ID = ?")) {
-                            psLink.setInt(1, newInsId);
-                            psLink.setInt(2, renewalId);
-                            psLink.executeUpdate();
-                        }
-                    }
-                }
-
-                if (quotationNote != null && !quotationNote.trim().isEmpty()) {
-                    try (PreparedStatement psRen = conn.prepareStatement(
-                            "UPDATE RENEWAL SET STATUS = 'Payment Required', ADMIN_NOTES = ? WHERE RENEWAL_ID = ?")) {
-                        psRen.setString(1, quotationNote.trim());
-                        psRen.setInt(2, renewalId);
-                        psRen.executeUpdate();
-                    }
-                } else {
-                    try (PreparedStatement psRen = conn.prepareStatement(
-                            "UPDATE RENEWAL SET STATUS = 'Payment Required' WHERE RENEWAL_ID = ?")) {
-                        psRen.setInt(1, renewalId);
-                        psRen.executeUpdate();
-                    }
-                }
-
-                String notifTitle = "Quotation Ready & Payment Required (" + formattedId + ")";
-                String notifMsg = "Your quotation for " + plateNumber + " (" + insuranceType.trim() + " - " +
-                                  coverageType.trim() + ", " + policyPeriod.trim() + ") is RM " +
-                                  df.format(totalAmount) + ". Please proceed to payment in your Renewal Tracker.";
-                if (quotationNote != null && !quotationNote.trim().isEmpty()) notifMsg += " Note: " + quotationNote.trim();
-                sendCustomerNotification(conn, customerId, renewalId, vehicleId, notifTitle, notifMsg, "payment");
-
-                conn.commit();
-                if ("true".equalsIgnoreCase(openWhatsApp)) session.setAttribute("triggerWhatsAppForRenewal", renewalId);
-                setFlashSuccess(session, "Step 1 Completed: Quotation " + formattedId + " sent to customer.");
-
-            // ── LANGKAH 3: SETTLE & COMPLETE RENEWAL ──
-            } else if ("settleRenewal".equals(action)) {
-                if (currentStage != 3 && currentStage != 4) {
-                    conn.rollback();
-                    setFlashError(session, "Cannot settle application (Current status: " + currentStatus + "). Customer must complete payment first.");
-                    response.sendRedirect(ctx + redirect);
-                    return;
-                }
-
-                Date compDate = parseFlexibleDate(request.getParameter("completionDate"));
-                Date insDate = parseFlexibleDate(request.getParameter("insuranceExpiry"));
-                Date rtDate = parseFlexibleDate(request.getParameter("roadTaxExpiry"));
-
-                List<String[]> finalFiles = saveUploadedFiles(request, "finalDocuments", renewalId);
-                for (String[] f : finalFiles) {
-                    insertAdminDocumentRecord(conn, renewalId, vehicleId, "Official Renewal Certificate", f[0], f[1]);
-                }
-
-                Set<String> vehCols = getColumns(conn, "VEHICLE");
-                List<String> vSets = new ArrayList<>();
-                List<Object> vParams = new ArrayList<>();
-
-                if (insDate != null) {
-                    if (vehCols.contains("INSURANCE_EXPIRY")) { vSets.add("INSURANCE_EXPIRY = ?"); vParams.add(insDate); }
-                    else if (vehCols.contains("INSURANCE_EXPIRY_DATE")) { vSets.add("INSURANCE_EXPIRY_DATE = ?"); vParams.add(insDate); }
-                }
-                if (rtDate != null) {
-                    if (vehCols.contains("ROADTAX_EXPIRY")) { vSets.add("ROADTAX_EXPIRY = ?"); vParams.add(rtDate); }
-                    else if (vehCols.contains("ROAD_TAX_EXPIRY")) { vSets.add("ROAD_TAX_EXPIRY = ?"); vParams.add(rtDate); }
-                    else if (vehCols.contains("ROADTAX_EXPIRY_DATE")) { vSets.add("ROADTAX_EXPIRY_DATE = ?"); vParams.add(rtDate); }
-                }
-
-                if (!vSets.isEmpty() && vehicleId > 0) {
-                    String updVeh = "UPDATE VEHICLE SET " + String.join(", ", vSets) + " WHERE VEHICLE_ID = ?";
-                    vParams.add(vehicleId);
-                    try (PreparedStatement psVeh = conn.prepareStatement(updVeh)) {
-                        for (int i = 0; i < vParams.size(); i++) {
-                            Object p = vParams.get(i);
-                            if (p instanceof Date) psVeh.setDate(i + 1, (Date) p);
-                            else if (p instanceof Integer) psVeh.setInt(i + 1, (Integer) p);
-                        }
-                        psVeh.executeUpdate();
-                    }
-                }
-
-                if (insuranceId != null && insuranceId > 0) {
-                    Set<String> insCols = getColumns(conn, "INSURANCE");
-                    List<String> iSets = new ArrayList<>();
-                    List<Object> iParams = new ArrayList<>();
-                    if (insCols.contains("STATUS")) { iSets.add("STATUS = ?"); iParams.add("Active"); }
-                    if (insCols.contains("START_DATE") && compDate != null) {
-                        iSets.add("START_DATE = ?"); iParams.add(compDate);
-                    }
-                    if (insCols.contains("EXPIRY_DATE") && insDate != null) {
-                        iSets.add("EXPIRY_DATE = ?"); iParams.add(insDate);
-                    }
-                    if (!iSets.isEmpty()) {
-                        String updIns = "UPDATE INSURANCE SET " + String.join(", ", iSets) + " WHERE INSURANCE_ID = ?";
-                        iParams.add(insuranceId);
-                        try (PreparedStatement psIns = conn.prepareStatement(updIns)) {
-                            for (int i = 0; i < iParams.size(); i++) {
-                                Object p = iParams.get(i);
-                                if (p instanceof Date) psIns.setDate(i + 1, (Date) p);
-                                else if (p instanceof Integer) psIns.setInt(i + 1, (Integer) p);
+                                if (p instanceof Integer) psIns.setInt(i + 1, (Integer) p);
+                                else if (p instanceof Double) psIns.setDouble(i + 1, (Double) p);
                                 else psIns.setString(i + 1, p.toString());
                             }
                             psIns.executeUpdate();
                         }
+
+                        int newInsId = 0;
+                        try (PreparedStatement psMax = conn.prepareStatement("SELECT MAX(INSURANCE_ID) FROM INSURANCE");
+                             ResultSet rsMax = psMax.executeQuery()) {
+                            if (rsMax.next()) newInsId = rsMax.getInt(1);
+                        }
+                        if (newInsId > 0) {
+                            try (PreparedStatement psLink = conn.prepareStatement("UPDATE RENEWAL SET INSURANCE_ID = ? WHERE RENEWAL_ID = ?")) {
+                                psLink.setInt(1, newInsId);
+                                psLink.setInt(2, renewalId);
+                                psLink.executeUpdate();
+                            }
+                        }
                     }
-                }
 
-                // 1. Kemas kini jadual PAYMENT dahulu
-                syncPaymentTableCompleted(conn, renewalId);
+                    if (quotationNote != null && !quotationNote.trim().isEmpty()) {
+                        try (PreparedStatement psRen = conn.prepareStatement(
+                                "UPDATE RENEWAL SET STATUS = 'Payment Required', ADMIN_NOTES = ? WHERE RENEWAL_ID = ?")) {
+                            psRen.setString(1, quotationNote.trim());
+                            psRen.setInt(2, renewalId);
+                            psRen.executeUpdate();
+                        }
+                    } else {
+                        try (PreparedStatement psRen = conn.prepareStatement(
+                                "UPDATE RENEWAL SET STATUS = 'Payment Required' WHERE RENEWAL_ID = ?")) {
+                            psRen.setInt(1, renewalId);
+                            psRen.executeUpdate();
+                        }
+                    }
 
-                // 2. Kemas kini RENEWAL paling akhir supaya tidak ditimpa oleh apa-apa
-                int rowsUpdated = 0;
-                try (PreparedStatement psRen = conn.prepareStatement(
-                        "UPDATE RENEWAL SET STATUS = 'Renewal Completed' WHERE RENEWAL_ID = ?")) {
-                    psRen.setInt(1, renewalId);
-                    rowsUpdated = psRen.executeUpdate();
-                }
+                    String notifTitle = "Quotation Ready & Payment Required (" + formattedId + ")";
+                    String notifMsg = "Your quotation for " + plateNumber + " (" + insuranceType.trim() + " - " +
+                                      coverageType.trim() + ", " + policyPeriod.trim() + ") is RM " +
+                                      df.format(totalAmount) + ". Please proceed to payment in your Renewal Tracker.";
+                    if (quotationNote != null && !quotationNote.trim().isEmpty()) notifMsg += " Note: " + quotationNote.trim();
+                    sendCustomerNotification(conn, customerId, renewalId, vehicleId, notifTitle, notifMsg, "payment");
 
-                if (rowsUpdated == 0) {
-                    conn.rollback();
-                    setFlashError(session, "Failed to update status for " + formattedId + " (0 rows updated).");
-                    response.sendRedirect(ctx + redirect);
+                    conn.commit();
+                    if ("true".equalsIgnoreCase(openWhatsApp)) session.setAttribute("triggerWhatsAppForRenewal", renewalId);
+                    setFlashSuccess(session, "Step 1 Completed: Quotation " + formattedId + " sent to customer.");
+
+                // ── LANGKAH 3: SETTLE & COMPLETE RENEWAL ──
+                } else if ("settleRenewal".equals(action)) {
+                    if (currentStage != 3 && currentStage != 4) {
+                        conn.rollback();
+                        setFlashError(session, "Cannot settle application (Current status: " + currentStatus + "). Customer must complete payment first.");
+                        response.sendRedirect(ctx + redirect);
+                        return;
+                    }
+
+                    Date compDate = parseFlexibleDate(request.getParameter("completionDate"));
+                    Date insDate = parseFlexibleDate(request.getParameter("insuranceExpiry"));
+                    Date rtDate = parseFlexibleDate(request.getParameter("roadTaxExpiry"));
+
+                    List<String[]> finalFiles = saveUploadedFiles(request, "finalDocuments", renewalId);
+                    for (String[] f : finalFiles) {
+                        insertAdminDocumentRecord(conn, renewalId, vehicleId, "Official Renewal Certificate", f[0], f[1]);
+                    }
+
+                    Set<String> vehCols = getColumns(conn, "VEHICLE");
+                    List<String> vSets = new ArrayList<>();
+                    List<Object> vParams = new ArrayList<>();
+
+                    if (insDate != null) {
+                        if (vehCols.contains("INSURANCE_EXPIRY")) { vSets.add("INSURANCE_EXPIRY = ?"); vParams.add(insDate); }
+                        else if (vehCols.contains("INSURANCE_EXPIRY_DATE")) { vSets.add("INSURANCE_EXPIRY_DATE = ?"); vParams.add(insDate); }
+                    }
+                    if (rtDate != null) {
+                        if (vehCols.contains("ROADTAX_EXPIRY")) { vSets.add("ROADTAX_EXPIRY = ?"); vParams.add(rtDate); }
+                        else if (vehCols.contains("ROAD_TAX_EXPIRY")) { vSets.add("ROAD_TAX_EXPIRY = ?"); vParams.add(rtDate); }
+                        else if (vehCols.contains("ROADTAX_EXPIRY_DATE")) { vSets.add("ROADTAX_EXPIRY_DATE = ?"); vParams.add(rtDate); }
+                    }
+
+                    if (!vSets.isEmpty() && vehicleId > 0) {
+                        String updVeh = "UPDATE VEHICLE SET " + String.join(", ", vSets) + " WHERE VEHICLE_ID = ?";
+                        vParams.add(vehicleId);
+                        try (PreparedStatement psVeh = conn.prepareStatement(updVeh)) {
+                            for (int i = 0; i < vParams.size(); i++) {
+                                Object p = vParams.get(i);
+                                if (p instanceof Date) psVeh.setDate(i + 1, (Date) p);
+                                else if (p instanceof Integer) psVeh.setInt(i + 1, (Integer) p);
+                            }
+                            psVeh.executeUpdate();
+                        }
+                    }
+
+                    if (insuranceId != null && insuranceId > 0) {
+                        Set<String> insCols = getColumns(conn, "INSURANCE");
+                        List<String> iSets = new ArrayList<>();
+                        List<Object> iParams = new ArrayList<>();
+                        if (insCols.contains("STATUS")) { iSets.add("STATUS = ?"); iParams.add("Active"); }
+                        if (insCols.contains("START_DATE") && compDate != null) {
+                            iSets.add("START_DATE = ?"); iParams.add(compDate);
+                        }
+                        if (insCols.contains("EXPIRY_DATE") && insDate != null) {
+                            iSets.add("EXPIRY_DATE = ?"); iParams.add(insDate);
+                        }
+                        if (!iSets.isEmpty()) {
+                            String updIns = "UPDATE INSURANCE SET " + String.join(", ", iSets) + " WHERE INSURANCE_ID = ?";
+                            iParams.add(insuranceId);
+                            try (PreparedStatement psIns = conn.prepareStatement(updIns)) {
+                                for (int i = 0; i < iParams.size(); i++) {
+                                    Object p = iParams.get(i);
+                                    if (p instanceof Date) psIns.setDate(i + 1, (Date) p);
+                                    else if (p instanceof Integer) psIns.setInt(i + 1, (Integer) p);
+                                    else psIns.setString(i + 1, p.toString());
+                                }
+                                psIns.executeUpdate();
+                            }
+                        }
+                    }
+
+                    syncPaymentTableCompleted(conn, renewalId);
+
+                    int rowsUpdated = 0;
+                    try (PreparedStatement psRen = conn.prepareStatement(
+                            "UPDATE RENEWAL SET STATUS = 'Renewal Completed' WHERE RENEWAL_ID = ?")) {
+                        psRen.setInt(1, renewalId);
+                        rowsUpdated = psRen.executeUpdate();
+                    }
+
+                    if (rowsUpdated == 0) {
+                        conn.rollback();
+                        setFlashError(session, "Failed to update status for " + formattedId + " (0 rows updated).");
+                        response.sendRedirect(ctx + redirect);
+                        return;
+                    }
+
+                    sendCustomerNotification(conn, customerId, renewalId, vehicleId,
+                            "Renewal Completed & Settled (" + formattedId + ")",
+                            "Great news! Your insurance & road tax renewal for " + plateNumber +
+                            " is now completed. View or download your official documents in Track Status.",
+                            "success");
+
+                    conn.commit();
+
+                    String verifiedStatus = "";
+                    try (PreparedStatement psVer = conn.prepareStatement("SELECT STATUS FROM RENEWAL WHERE RENEWAL_ID = ?")) {
+                        psVer.setInt(1, renewalId);
+                        try (ResultSet rsVer = psVer.executeQuery()) {
+                            if (rsVer.next()) verifiedStatus = rsVer.getString(1);
+                        }
+                    }
+                    setFlashSuccess(session, "Application " + formattedId + " marked as " + verifiedStatus + "!");
+
+                // ── UPLOAD DOKUMEN TAMBAHAN / MAKLUMAT PICKUP ──
+                } else if ("uploadDocs".equals(action)) {
+                    String docType = request.getParameter("docType");
+                    if (docType == null || docType.trim().isEmpty()) docType = "Official Renewal Document";
+                    String pickupNotes = request.getParameter("pickupNotes");
+
+                    List<String[]> savedFiles = saveUploadedFiles(request, "documentFiles", renewalId);
+                    for (String[] f : savedFiles) {
+                        insertAdminDocumentRecord(conn, renewalId, vehicleId, docType.trim(), f[0], f[1]);
+                    }
+
+                    if (pickupNotes != null) {
+                        try (PreparedStatement psPick = conn.prepareStatement(
+                                "UPDATE RENEWAL SET PICKUP_NOTES = ? WHERE RENEWAL_ID = ?")) {
+                            psPick.setString(1, pickupNotes.trim());
+                            psPick.setInt(2, renewalId);
+                            psPick.executeUpdate();
+                        }
+                    }
+
+                    String notifTitle = "Renewal Documents & Pickup Update (" + formattedId + ")";
+                    String notifMsg = "Admin has updated your renewal documents" +
+                                      (!savedFiles.isEmpty() ? " (" + savedFiles.size() + " file attached)" : "") +
+                                      (pickupNotes != null && !pickupNotes.trim().isEmpty()
+                                          ? ". Premise Pickup Info: " + pickupNotes.trim()
+                                          : ". View & download in Track Status.");
+                    sendCustomerNotification(conn, customerId, renewalId, vehicleId, notifTitle, notifMsg, "document");
+
+                    conn.commit();
+                    setFlashSuccess(session, "Pickup info & additional documents updated for " + formattedId + " and customer notified.");
+
+                // ── SIMPAN NOTA DALAMAN ──
+                } else if ("saveNotes".equals(action)) {
+                    String adminNotes = request.getParameter("adminNotes");
+                    try (PreparedStatement psNote = conn.prepareStatement(
+                            "UPDATE RENEWAL SET ADMIN_NOTES = ? WHERE RENEWAL_ID = ?")) {
+                        psNote.setString(1, adminNotes != null ? adminNotes.trim() : "");
+                        psNote.setInt(2, renewalId);
+                        psNote.executeUpdate();
+                    }
+                    conn.commit();
+                    setFlashSuccess(session, "Internal notes saved for " + formattedId + ".");
+
+                // ── TOLAK PERMOHONAN ──
+                } else if ("reject".equals(action)) {
+                    if (currentStage >= 3 || currentStage == -1) {
+                        conn.rollback();
+                        setFlashError(session, "Paid or completed applications cannot be rejected.");
+                        response.sendRedirect(ctx + redirect);
+                        return;
+                    }
+                    String reason = request.getParameter("reason");
+                    String cleanReason = (reason != null && !reason.trim().isEmpty())
+                            ? reason.trim() : "Application rejected by Admin.";
+                    try (PreparedStatement psRej = conn.prepareStatement(
+                            "UPDATE RENEWAL SET STATUS = 'Rejected', ADMIN_NOTES = ? WHERE RENEWAL_ID = ?")) {
+                        psRej.setString(1, cleanReason);
+                        psRej.setInt(2, renewalId);
+                        psRej.executeUpdate();
+                    }
+                    sendCustomerNotification(conn, customerId, renewalId, vehicleId,
+                            "Application Rejected (" + formattedId + ")",
+                            "Your renewal request for " + plateNumber + " was rejected. Reason: " + cleanReason,
+                            "alert");
+                    conn.commit();
+                    setFlashSuccess(session, "Application " + formattedId + " has been rejected.");
+
+                // ── PADAM PERMOHONAN ──
+                } else if ("deleteApplication".equals(action)) {
+                    String[] childTables = {"DOCUMENT", "PAYMENT", "NOTIFICATION"};
+                    for (String tbl : childTables) {
+                        Savepoint spDel = null;
+                        try {
+                            spDel = conn.setSavepoint();
+                            try (PreparedStatement psDelChild = conn.prepareStatement(
+                                    "DELETE FROM " + tbl + " WHERE RENEWAL_ID = ?")) {
+                                psDelChild.setInt(1, renewalId);
+                                psDelChild.executeUpdate();
+                            }
+                            conn.releaseSavepoint(spDel);
+                        } catch (SQLException ignored) {
+                            if (spDel != null) {
+                                try { conn.rollback(spDel); } catch (SQLException ignored2) {}
+                            }
+                        }
+                    }
+                    try (PreparedStatement psDel = conn.prepareStatement("DELETE FROM RENEWAL WHERE RENEWAL_ID = ?")) {
+                        psDel.setInt(1, renewalId);
+                        psDel.executeUpdate();
+                    }
+                    conn.commit();
+                    setFlashSuccess(session, "Application " + formattedId + " deleted.");
+                    response.sendRedirect(ctx + "/admin/applications.jsp");
                     return;
-                }
 
-                sendCustomerNotification(conn, customerId, renewalId, vehicleId,
-                        "Renewal Completed & Settled (" + formattedId + ")",
-                        "Great news! Your insurance & road tax renewal for " + plateNumber +
-                        " is now completed. View or download your official documents in Track Status.",
-                        "success");
-
-                conn.commit();
-
-                // Sahkan nilai sebenar dalam DB selepas commit
-                String verifiedStatus = "";
-                try (PreparedStatement psVer = conn.prepareStatement("SELECT STATUS FROM RENEWAL WHERE RENEWAL_ID = ?")) {
-                    psVer.setInt(1, renewalId);
-                    try (ResultSet rsVer = psVer.executeQuery()) {
-                        if (rsVer.next()) verifiedStatus = rsVer.getString(1);
-                    }
-                }
-                setFlashSuccess(session, "Application " + formattedId + " updated! Current DB Status: " + verifiedStatus);
-
-            // ── UPLOAD DOKUMEN TAMBAHAN / MAKLUMAT PICKUP ──
-            } else if ("uploadDocs".equals(action)) {
-                String docType = request.getParameter("docType");
-                if (docType == null || docType.trim().isEmpty()) docType = "Official Renewal Document";
-                String pickupNotes = request.getParameter("pickupNotes");
-
-                List<String[]> savedFiles = saveUploadedFiles(request, "documentFiles", renewalId);
-                for (String[] f : savedFiles) {
-                    insertAdminDocumentRecord(conn, renewalId, vehicleId, docType.trim(), f[0], f[1]);
-                }
-
-                if (pickupNotes != null) {
-                    try (PreparedStatement psPick = conn.prepareStatement(
-                            "UPDATE RENEWAL SET PICKUP_NOTES = ? WHERE RENEWAL_ID = ?")) {
-                        psPick.setString(1, pickupNotes.trim());
-                        psPick.setInt(2, renewalId);
-                        psPick.executeUpdate();
-                    }
-                }
-
-                String notifTitle = "Renewal Documents & Pickup Update (" + formattedId + ")";
-                String notifMsg = "Admin has updated your renewal documents" +
-                                  (!savedFiles.isEmpty() ? " (" + savedFiles.size() + " file attached)" : "") +
-                                  (pickupNotes != null && !pickupNotes.trim().isEmpty()
-                                      ? ". Premise Pickup Info: " + pickupNotes.trim()
-                                      : ". View & download in Track Status.");
-                sendCustomerNotification(conn, customerId, renewalId, vehicleId, notifTitle, notifMsg, "document");
-
-                conn.commit();
-                setFlashSuccess(session, "Pickup info & additional documents updated for " + formattedId + " and customer notified.");
-
-            // ── SIMPAN NOTA DALAMAN ──
-            } else if ("saveNotes".equals(action)) {
-                String adminNotes = request.getParameter("adminNotes");
-                try (PreparedStatement psNote = conn.prepareStatement(
-                        "UPDATE RENEWAL SET ADMIN_NOTES = ? WHERE RENEWAL_ID = ?")) {
-                    psNote.setString(1, adminNotes != null ? adminNotes.trim() : "");
-                    psNote.setInt(2, renewalId);
-                    psNote.executeUpdate();
-                }
-                conn.commit();
-                setFlashSuccess(session, "Internal notes saved for " + formattedId + ".");
-
-            // ── TOLAK PERMOHONAN ──
-            } else if ("reject".equals(action)) {
-                if (currentStage >= 3 || currentStage == -1) {
+                } else {
                     conn.rollback();
-                    setFlashError(session, "Paid or completed applications cannot be rejected.");
-                    response.sendRedirect(ctx + redirect);
-                    return;
+                    setFlashError(session, "Invalid action: " + action);
                 }
-                String reason = request.getParameter("reason");
-                String cleanReason = (reason != null && !reason.trim().isEmpty())
-                        ? reason.trim() : "Application rejected by Admin.";
-                try (PreparedStatement psRej = conn.prepareStatement(
-                        "UPDATE RENEWAL SET STATUS = 'Rejected', ADMIN_NOTES = ? WHERE RENEWAL_ID = ?")) {
-                    psRej.setString(1, cleanReason);
-                    psRej.setInt(2, renewalId);
-                    psRej.executeUpdate();
-                }
-                sendCustomerNotification(conn, customerId, renewalId, vehicleId,
-                        "Application Rejected (" + formattedId + ")",
-                        "Your renewal request for " + plateNumber + " was rejected. Reason: " + cleanReason,
-                        "alert");
-                conn.commit();
-                setFlashSuccess(session, "Application " + formattedId + " has been rejected.");
-
-            // ── PADAM PERMOHONAN ──
-            } else if ("deleteApplication".equals(action)) {
-                String[] childTables = {"DOCUMENT", "PAYMENT", "NOTIFICATION"};
-                for (String tbl : childTables) {
-                    try (PreparedStatement psDelChild = conn.prepareStatement(
-                            "DELETE FROM " + tbl + " WHERE RENEWAL_ID = ?")) {
-                        psDelChild.setInt(1, renewalId);
-                        psDelChild.executeUpdate();
-                    } catch (SQLException ignored) {}
-                }
-                try (PreparedStatement psDel = conn.prepareStatement("DELETE FROM RENEWAL WHERE RENEWAL_ID = ?")) {
-                    psDel.setInt(1, renewalId);
-                    psDel.executeUpdate();
-                }
-                conn.commit();
-                setFlashSuccess(session, "Application " + formattedId + " deleted.");
-                response.sendRedirect(ctx + "/admin/applications.jsp");
-                return;
-
-            } else {
-                conn.rollback();
-                setFlashError(session, "Invalid action: " + action);
+            } catch (Exception txEx) {
+                try { conn.rollback(); } catch (SQLException ignored) {}
+                throw txEx;
             }
 
         } catch (Exception e) {
