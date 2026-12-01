@@ -127,7 +127,7 @@
         String tbl = isAdminUser ? "ADMIN_NOTIFICATION" : "NOTIFICATION";
         Set cols = new HashSet();
         try (PreparedStatement psMeta = conn.prepareStatement(
-                "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = ?")) {
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = LOWER(?)")) {
             psMeta.setString(1, tbl);
             try (ResultSet rsMeta = psMeta.executeQuery()) {
                 while (rsMeta.next()) {
@@ -139,14 +139,14 @@
         if (!cols.isEmpty()) {
             String idCol = cols.contains("NOTIFICATION_ID") ? "NOTIFICATION_ID" :
                           (cols.contains("ADMIN_NOTIF_ID") ? "ADMIN_NOTIF_ID" :
-                          (cols.contains("NOTIF_ID") ? "NOTIF_ID" : "ROWNUM"));
+                          (cols.contains("NOTIF_ID") ? "NOTIF_ID" : "1"));
             String unreadWhere = "";
             if (cols.contains("IS_READ") && cols.contains("STATUS")) {
-                unreadWhere = "(NVL(IS_READ, 0) = 0 OR UPPER(NVL(STATUS, 'UNREAD')) = 'UNREAD')";
+                unreadWhere = "(COALESCE(IS_READ, 0) = 0 OR UPPER(COALESCE(STATUS, 'UNREAD')) = 'UNREAD')";
             } else if (cols.contains("IS_READ")) {
-                unreadWhere = "NVL(IS_READ, 0) = 0";
+                unreadWhere = "COALESCE(IS_READ, 0) = 0";
             } else if (cols.contains("STATUS")) {
-                unreadWhere = "UPPER(NVL(STATUS, 'UNREAD')) = 'UNREAD'";
+                unreadWhere = "UPPER(COALESCE(STATUS, 'UNREAD')) = 'UNREAD'";
             } else {
                 unreadWhere = "1 = 1";
             }
@@ -160,7 +160,7 @@
                     }
                 }
 
-                String listSql = "SELECT * FROM (SELECT * FROM NOTIFICATION WHERE CUSTOMER_ID = ? ORDER BY " + idCol + " DESC) WHERE ROWNUM <= 6";
+                String listSql = "SELECT * FROM NOTIFICATION WHERE CUSTOMER_ID = ? ORDER BY " + idCol + " DESC LIMIT 6";
                 try (PreparedStatement psL = conn.prepareStatement(listSql)) {
                     psL.setInt(1, currentCustomerId);
                     try (ResultSet rsL = psL.executeQuery()) {
@@ -182,7 +182,7 @@
                     if (rsC.next()) unreadCount = rsC.getInt(1);
                 }
 
-                String listSql = "SELECT * FROM (SELECT * FROM ADMIN_NOTIFICATION ORDER BY " + idCol + " DESC) WHERE ROWNUM <= 6";
+                String listSql = "SELECT * FROM ADMIN_NOTIFICATION ORDER BY " + idCol + " DESC LIMIT 6";
                 try (PreparedStatement psL = conn.prepareStatement(listSql);
                      ResultSet rsL = psL.executeQuery()) {
                     while (rsL.next()) {
