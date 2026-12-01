@@ -89,7 +89,7 @@
         Set renCols = new HashSet();
 
         try (PreparedStatement psMeta = conn.prepareStatement(
-                "SELECT TABLE_NAME, COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME IN ('VEHICLE', 'INSURANCE', 'RENEWAL')");
+                "SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) IN ('vehicle', 'insurance', 'renewal')");
              ResultSet rsMeta = psMeta.executeQuery()) {
             while (rsMeta.next()) {
                 String tbl = rsMeta.getString(1).toUpperCase();
@@ -105,13 +105,13 @@
         String rtExpCol   = vehCols.contains("ROADTAX_EXPIRY") ? "v.ROADTAX_EXPIRY" :
                            (vehCols.contains("ROAD_TAX_EXPIRY") ? "v.ROAD_TAX_EXPIRY AS ROADTAX_EXPIRY" :
                            (vehCols.contains("ROADTAX_EXPIRY_DATE") ? "v.ROADTAX_EXPIRY_DATE AS ROADTAX_EXPIRY" : "NULL AS ROADTAX_EXPIRY"));
-        String priceExpr  = insCols.contains("PRICE_PER_YEAR") ? "NVL(i.PRICE_PER_YEAR, 0)" :
-                           (insCols.contains("PRICE") ? "NVL(i.PRICE, 0)" : "0");
+        String priceExpr  = insCols.contains("PRICE_PER_YEAR") ? "COALESCE(i.PRICE_PER_YEAR, 0)" :
+                           (insCols.contains("PRICE") ? "COALESCE(i.PRICE, 0)" : "0");
         String periodExpr = insCols.contains("POLICY_PERIOD") ? "i.POLICY_PERIOD" : "NULL";
         String pickupCol  = renCols.contains("PICKUP_NOTES") ? "r.PICKUP_NOTES" : "NULL AS PICKUP_NOTES";
         String adminCol   = renCols.contains("ADMIN_NOTES") ? "r.ADMIN_NOTES" : "NULL AS ADMIN_NOTES";
 
-        String sql = "SELECT r.RENEWAL_ID, r.VEHICLE_ID, r.RENEWAL_DATE, NVL(r.STATUS, 'Pending Review') AS STATUS, " +
+        String sql = "SELECT r.RENEWAL_ID, r.VEHICLE_ID, r.RENEWAL_DATE, COALESCE(r.STATUS, 'Pending Review') AS STATUS, " +
                      pickupCol + ", " + adminCol + ", " +
                      "v.PLATE_NUMBER, v.BRAND, v.MODEL, " + insExpCol + ", " + rtExpCol + ", " +
                      "i.INSURANCE_TYPE, i.COVERAGE_TYPE, " + periodExpr + " AS POLICY_PERIOD, " + priceExpr + " AS PRICE_PER_YEAR " +
@@ -151,9 +151,10 @@
             }
         }
 
-        // Semak lajur jadual DOCUMENT
+        // Semak lajur jadual DOCUMENT dalam PostgreSQL
         Set docTblCols = new HashSet();
-        try (PreparedStatement psM = conn.prepareStatement("SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = 'DOCUMENT'");
+        try (PreparedStatement psM = conn.prepareStatement(
+                "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = 'document'");
              ResultSet rsM = psM.executeQuery()) {
             while (rsM.next()) docTblCols.add(rsM.getString(1).toUpperCase());
         }
@@ -166,52 +167,24 @@
             List customerDocs = (List) item.get("customerDocs");
             Set seenFiles = new HashSet();
 
-            // 1. Ambil dokumen dari DOCUMENT (kebiasaannya dimuat naik oleh Admin)
-            try (PreparedStatement psDoc = conn.prepareStatement("SELECT * FROM DOCUMENT WHERE RENEWAL_ID = ? ORDER BY DOC_ID DESC")) {
-                psDoc.setInt(1, renId);
-                try (ResultSet rsD = psDoc.executeQuery()) {
-                    ResultSetMetaData meta = rsD.getMetaData();
-                    int colCount = meta.getColumnCount();
-                    while (rsD.next()) {
-                        Map d = new HashMap();
-                        String uploader = "ADMIN";
-                        for (int c = 1; c != colCount + 1; c++) {
-                            String colName = meta.getColumnName(c).toUpperCase();
-                            String val = rsD.getString(c);
-                            if (colName.contains("TYPE")) d.put("docType", val);
-                            else if (colName.contains("NAME")) d.put("fileName", val);
-                            else if (colName.contains("PATH") || colName.contains("URL")) d.put("filePath", val);
-                            else if ("UPLOADED_BY".equals(colName) && val != null && !val.trim().isEmpty()) uploader = val.trim().toUpperCase();
-                        }
-                        String fp = d.get("filePath") != null ? d.get("filePath").toString() : "";
-                        if (!fp.isEmpty() && !seenFiles.contains(fp)) {
-                            seenFiles.add(fp);
-                            if (!d.containsKey("docType") || d.get("docType") == null) d.put("docType", "Official Renewal Document");
-                            if (!d.containsKey("fileName") || d.get("fileName") == null) d.put("fileName", "Document.pdf");
-                            if ("CUSTOMER".equals(uploader)) customerDocs.add(d);
-                            else adminDocs.add(d);
-                        }
-                    }
-                }
-            } catch (SQLException ignored) {}
-
-            // 2. Ambil dokumen dari DOCUMENT (merangkumi dokumen Renewal & Geran Kenderaan)
+            // Ambil dokumen dari DOCUMENT (merangkumi dokumen Admin, Renewal & Geran Kenderaan)
             if (!docTblCols.isEmpty()) {
+                String orderCol = docTblCols.contains("DOCUMENT_ID") ? "DOCUMENT_ID" : "RENEWAL_ID";
                 String docQuery = docTblCols.contains("VEHICLE_ID")
-                        ? "SELECT * FROM DOCUMENT WHERE RENEWAL_ID = ? OR (VEHICLE_ID = ? AND RENEWAL_ID IS NULL) ORDER BY DOCUMENT_ID DESC"
-                        : "SELECT * FROM DOCUMENT WHERE RENEWAL_ID = ? ORDER BY DOCUMENT_ID DESC";
-                try (PreparedStatement psDoc2 = conn.prepareStatement(docQuery)) {
-                    psDoc2.setInt(1, renId);
-                    if (docTblCols.contains("VEHICLE_ID")) psDoc2.setInt(2, vehId);
-                    try (ResultSet rsD2 = psDoc2.executeQuery()) {
-                        ResultSetMetaData meta = rsD2.getMetaData();
+                        ? "SELECT * FROM DOCUMENT WHERE RENEWAL_ID = ? OR (VEHICLE_ID = ? AND RENEWAL_ID IS NULL) ORDER BY " + orderCol + " DESC"
+                        : "SELECT * FROM DOCUMENT WHERE RENEWAL_ID = ? ORDER BY " + orderCol + " DESC";
+                try (PreparedStatement psDoc = conn.prepareStatement(docQuery)) {
+                    psDoc.setInt(1, renId);
+                    if (docTblCols.contains("VEHICLE_ID")) psDoc.setInt(2, vehId);
+                    try (ResultSet rsD = psDoc.executeQuery()) {
+                        ResultSetMetaData meta = rsD.getMetaData();
                         int colCount = meta.getColumnCount();
-                        while (rsD2.next()) {
+                        while (rsD.next()) {
                             Map d = new HashMap();
-                            String uploader = "CUSTOMER";
+                            String uploader = "ADMIN";
                             for (int c = 1; c != colCount + 1; c++) {
                                 String colName = meta.getColumnName(c).toUpperCase();
-                                String val = rsD2.getString(c);
+                                String val = rsD.getString(c);
                                 if (colName.contains("TYPE")) d.put("docType", val);
                                 else if (colName.contains("NAME")) d.put("fileName", val);
                                 else if (colName.contains("PATH") || colName.contains("URL")) d.put("filePath", val);
@@ -220,10 +193,12 @@
                             String fp = d.get("filePath") != null ? d.get("filePath").toString() : "";
                             if (!fp.isEmpty() && !seenFiles.contains(fp)) {
                                 seenFiles.add(fp);
-                                if (!d.containsKey("docType") || d.get("docType") == null) d.put("docType", "Supporting Document");
+                                if (!d.containsKey("docType") || d.get("docType") == null) {
+                                    d.put("docType", "CUSTOMER".equals(uploader) ? "Supporting Document" : "Official Renewal Document");
+                                }
                                 if (!d.containsKey("fileName") || d.get("fileName") == null) d.put("fileName", "Document.pdf");
-                                if ("ADMIN".equals(uploader)) adminDocs.add(d);
-                                else customerDocs.add(d);
+                                if ("CUSTOMER".equals(uploader)) customerDocs.add(d);
+                                else adminDocs.add(d);
                             }
                         }
                     }

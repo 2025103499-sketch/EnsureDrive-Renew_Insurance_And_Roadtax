@@ -152,7 +152,7 @@ public class RenewalServlet extends HttpServlet {
             // 3. Pastikan sekurang-kurangnya ada 1 dokumen (sama ada sedia ada pada kenderaan ATAU dimuat naik sekarang)
             if (!hasNewUploads) {
                 try (PreparedStatement psDoc = conn.prepareStatement(
-                        "SELECT COUNT(*) FROM DOCUMENT WHERE VEHICLE_ID = ? AND NVL(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
+                        "SELECT COUNT(*) FROM DOCUMENT WHERE VEHICLE_ID = ? AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
                     psDoc.setInt(1, vehicleId);
                     try (ResultSet rs = psDoc.executeQuery()) {
                         if (rs.next() && rs.getInt(1) == 0) {
@@ -183,7 +183,7 @@ public class RenewalServlet extends HttpServlet {
             // A. Pautkan SEMUA dokumen sedia ada milik kenderaan ke RENEWAL_ID baharu supaya Admin dapat melihat semuanya
             try (PreparedStatement psUpd = conn.prepareStatement(
                     "UPDATE DOCUMENT SET RENEWAL_ID = ? " +
-                    "WHERE VEHICLE_ID = ? AND RENEWAL_ID IS NULL AND NVL(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
+                    "WHERE VEHICLE_ID = ? AND RENEWAL_ID IS NULL AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
                 psUpd.setInt(1, latestRenewalId);
                 psUpd.setInt(2, vehicleId);
                 int updated = psUpd.executeUpdate();
@@ -192,7 +192,7 @@ public class RenewalServlet extends HttpServlet {
                 if (updated == 0) {
                     String copySql = "INSERT INTO DOCUMENT (RENEWAL_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, UPLOADED_BY) " +
                                      "SELECT DISTINCT ?, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, 'CUSTOMER' " +
-                                     "FROM DOCUMENT WHERE VEHICLE_ID = ? AND NVL(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'";
+                                     "FROM DOCUMENT WHERE VEHICLE_ID = ? AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'";
                     try (PreparedStatement psCopy = conn.prepareStatement(copySql)) {
                         psCopy.setInt(1, latestRenewalId);
                         psCopy.setInt(2, vehicleId);
@@ -252,18 +252,18 @@ public class RenewalServlet extends HttpServlet {
         try {
             Set<String> cols = new HashSet<>();
             try (PreparedStatement ps = conn.prepareStatement(
-                    "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = 'DOCUMENT'");
+                    "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = 'document'");
                  ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) cols.add(rs.getString(1).toUpperCase());
             }
             if (!cols.contains("VEHICLE_ID")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (VEHICLE_ID NUMBER)");
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS VEHICLE_ID INTEGER");
                 } catch (SQLException ignored) {}
             }
             if (!cols.contains("UPLOADED_BY")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (UPLOADED_BY VARCHAR2(20))");
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS UPLOADED_BY VARCHAR(20)");
                 } catch (SQLException ignored) {}
             }
         } catch (SQLException ignored) {}

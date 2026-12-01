@@ -41,9 +41,9 @@ public class AdminApplicationServlet extends HttpServlet {
 
     private Set<String> getColumns(Connection conn, String tableName) {
         Set<String> cols = new HashSet<>();
-        String sql = "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = ?";
+        String sql = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = LOWER(?)";
         try (PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, tableName.toUpperCase());
+            ps.setString(1, tableName);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     cols.add(rs.getString(1).toUpperCase());
@@ -58,12 +58,12 @@ public class AdminApplicationServlet extends HttpServlet {
         if (!renCols.isEmpty()) {
             if (!renCols.contains("PICKUP_NOTES")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE RENEWAL ADD (PICKUP_NOTES VARCHAR2(1000))");
+                    st.executeUpdate("ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS PICKUP_NOTES VARCHAR(1000)");
                 } catch (SQLException ignored) {}
             }
             if (!renCols.contains("ADMIN_NOTES")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE RENEWAL ADD (ADMIN_NOTES VARCHAR2(1000))");
+                    st.executeUpdate("ALTER TABLE RENEWAL ADD COLUMN IF NOT EXISTS ADMIN_NOTES VARCHAR(1000)");
                 } catch (SQLException ignored) {}
             }
         }
@@ -72,12 +72,12 @@ public class AdminApplicationServlet extends HttpServlet {
         if (!docCols.isEmpty()) {
             if (!docCols.contains("VEHICLE_ID")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (VEHICLE_ID NUMBER)");
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS VEHICLE_ID INTEGER");
                 } catch (SQLException ignored) {}
             }
             if (!docCols.contains("UPLOADED_BY")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (UPLOADED_BY VARCHAR2(20))");
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS UPLOADED_BY VARCHAR(20)");
                 } catch (SQLException ignored) {}
             }
         }
@@ -147,7 +147,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 }
                 return;
             } catch (SQLException ex) {
-                if (ex.getErrorCode() != 2290) break;
+                if (!"23514".equals(ex.getSQLState())) break;
             }
         }
     }
@@ -267,7 +267,7 @@ public class AdminApplicationServlet extends HttpServlet {
             String plateNumber = "";
             String currentStatus = "Pending Review";
 
-            String infoSql = "SELECT r.CUSTOMER_ID, r.VEHICLE_ID, r.INSURANCE_ID, NVL(r.STATUS, 'Pending Review') AS STATUS, v.PLATE_NUMBER " +
+            String infoSql = "SELECT r.CUSTOMER_ID, r.VEHICLE_ID, r.INSURANCE_ID, COALESCE(r.STATUS, 'Pending Review') AS STATUS, v.PLATE_NUMBER " +
                              "FROM RENEWAL r JOIN VEHICLE v ON r.VEHICLE_ID = v.VEHICLE_ID WHERE r.RENEWAL_ID = ?";
             try (PreparedStatement psInfo = conn.prepareStatement(infoSql)) {
                 psInfo.setInt(1, renewalId);

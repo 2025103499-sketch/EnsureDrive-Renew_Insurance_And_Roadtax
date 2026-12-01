@@ -70,7 +70,8 @@
         Set docCols  = new HashSet();
 
         try (PreparedStatement psMeta = conn.prepareStatement(
-                "SELECT TABLE_NAME, COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME IN ('CUSTOMER', 'VEHICLE', 'INSURANCE', 'RENEWAL', 'DOCUMENT')");
+                "SELECT UPPER(table_name), UPPER(column_name) FROM information_schema.columns " +
+                "WHERE table_schema = 'public' AND LOWER(table_name) IN ('customer', 'vehicle', 'insurance', 'renewal', 'document')");
              ResultSet rsMeta = psMeta.executeQuery()) {
             while (rsMeta.next()) {
                 String tbl = rsMeta.getString(1).toUpperCase();
@@ -84,16 +85,17 @@
         }
 
         String nameExpr  = custCols.contains("NAME") ? "c.NAME" : (custCols.contains("FULL_NAME") ? "c.FULL_NAME" : "'Customer'");
-        String phoneExpr = custCols.contains("PHONE_NUMBER") ? "c.PHONE_NUMBER" :
+        String phoneExpr = custCols.contains("PHONE_NUM") ? "c.PHONE_NUM" :
+                          (custCols.contains("PHONE_NUMBER") ? "c.PHONE_NUMBER" :
                           (custCols.contains("PHONE") ? "c.PHONE" :
-                          (custCols.contains("PHONE_NO") ? "c.PHONE_NO" : "NULL"));
+                          (custCols.contains("PHONE_NO") ? "c.PHONE_NO" : "NULL")));
         String emailExpr = custCols.contains("EMAIL") ? "c.EMAIL" : "NULL";
         String vTypeExpr = vehCols.contains("VEHICLE_TYPE") ? "v.VEHICLE_TYPE" : "'Car'";
-        String priceExpr = insCols.contains("PRICE_PER_YEAR") ? "NVL(i.PRICE_PER_YEAR, 0)" :
-                          (insCols.contains("PRICE") ? "NVL(i.PRICE, 0)" : "0");
+        String priceExpr = insCols.contains("PRICE_PER_YEAR") ? "COALESCE(i.PRICE_PER_YEAR, 0)" :
+                          (insCols.contains("PRICE") ? "COALESCE(i.PRICE, 0)" : "0");
         String pickupCol = renCols.contains("PICKUP_NOTES") ? "r.PICKUP_NOTES" : "NULL AS PICKUP_NOTES";
 
-        String sql = "SELECT r.RENEWAL_ID, r.VEHICLE_ID, r.RENEWAL_DATE, NVL(r.STATUS, 'Pending Review') AS STATUS, " + pickupCol + ", " +
+        String sql = "SELECT r.RENEWAL_ID, r.VEHICLE_ID, r.RENEWAL_DATE, COALESCE(r.STATUS, 'Pending Review') AS STATUS, " + pickupCol + ", " +
                      "c.CUSTOMER_ID, " + nameExpr + " AS CUSTOMER_NAME, " + phoneExpr + " AS CUSTOMER_PHONE, " + emailExpr + " AS CUSTOMER_EMAIL, " +
                      "v.PLATE_NUMBER, v.BRAND, v.MODEL, " + vTypeExpr + " AS VEHICLE_TYPE, " +
                      "i.INSURANCE_TYPE, i.COVERAGE_TYPE, " + priceExpr + " AS PRICE_PER_YEAR " +
@@ -227,7 +229,6 @@
             </div>
 
             <div class="p-6 overflow-y-auto space-y-5">
-                <!-- Upload Form Placed Prominently at Top for Pickup / Forgotten Settle Docs -->
                 <form action="<%= ctx %>/AdminApplicationServlet" method="post" enctype="multipart/form-data"
                       class="p-4 bg-[#FEF9C3]/40 border border-[#F5D001] rounded-2xl space-y-3.5">
                     <input type="hidden" name="action" value="uploadDocs" />
@@ -272,7 +273,6 @@
                     </div>
                 </form>
 
-                <!-- Admin Uploaded Official Documents -->
                 <div>
                     <div class="text-xs font-bold text-emerald-700 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                         <i data-lucide="shield-check" class="w-3.5 h-3.5"></i>
@@ -281,7 +281,6 @@
                     <div id="modalAdminDocsList" class="space-y-2"></div>
                 </div>
 
-                <!-- Customer Registered Vehicle Grant -->
                 <div>
                     <div class="text-xs font-bold text-[#2878C7] uppercase tracking-wider mb-2 flex items-center gap-1.5">
                         <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
@@ -467,7 +466,6 @@
                                         <% } %>
                                     </td>
                                     <td class="py-4 px-5 text-right whitespace-nowrap">
-                                        <!-- Hidden Store for Pickup & Docs Modal -->
                                         <div id="docData_<%= renId %>" class="hidden">
                                             <div class="cust-docs-data">
                                                 <% if (custDocs.isEmpty()) { %>

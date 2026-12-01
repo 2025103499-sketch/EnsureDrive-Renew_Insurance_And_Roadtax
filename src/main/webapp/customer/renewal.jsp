@@ -50,10 +50,10 @@
                 }
             } catch (SQLException ignored) {}
 
-            // 2. Ambil SEMUA dokumen milik pelanggan bagi setiap kenderaan (bukan geran sahaja)
+            // 2. Ambil SEMUA dokumen milik pelanggan bagi setiap kenderaan (PostgreSQL COALESCE)
             try (PreparedStatement psDoc = conn.prepareStatement(
                     "SELECT DOCUMENT_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH FROM DOCUMENT " +
-                    "WHERE VEHICLE_ID IS NOT NULL AND NVL(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER' ORDER BY DOCUMENT_ID ASC");
+                    "WHERE VEHICLE_ID IS NOT NULL AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER' ORDER BY DOCUMENT_ID ASC");
                  ResultSet rsDoc = psDoc.executeQuery()) {
                 while (rsDoc.next()) {
                     Integer vidKey = Integer.valueOf(rsDoc.getInt("VEHICLE_ID"));

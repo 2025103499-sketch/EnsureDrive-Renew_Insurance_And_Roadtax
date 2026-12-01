@@ -37,12 +37,12 @@ public class ProfileServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
 
     private void ensureProfileImageColumn(Connection conn) {
-        String checkSql = "SELECT COUNT(*) FROM USER_TAB_COLUMNS WHERE TABLE_NAME = 'CUSTOMER' AND COLUMN_NAME = 'PROFILE_IMAGE'";
+        String checkSql = "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = 'customer' AND LOWER(column_name) = 'profile_image'";
         try (PreparedStatement ps = conn.prepareStatement(checkSql);
              ResultSet rs = ps.executeQuery()) {
             if (rs.next() && rs.getInt(1) == 0) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE CUSTOMER ADD (PROFILE_IMAGE VARCHAR2(500))");
+                    st.executeUpdate("ALTER TABLE CUSTOMER ADD COLUMN IF NOT EXISTS PROFILE_IMAGE VARCHAR(500)");
                 }
             }
         } catch (SQLException ignored) {}
@@ -223,7 +223,7 @@ public class ProfileServlet extends HttpServlet {
                 session.setAttribute("customerProfilePicSession", "");
             }
 
-            // Kemas kini objek Customer & Oracle Database
+            // Kemas kini objek Customer & PostgreSQL Database
             currentCustomer.setName(name.trim());
             currentCustomer.setPhoneNum(phone.trim());
             currentCustomer.setEmail(email.trim());

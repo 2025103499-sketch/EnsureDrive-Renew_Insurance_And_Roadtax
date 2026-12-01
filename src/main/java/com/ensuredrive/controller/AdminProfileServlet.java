@@ -37,9 +37,9 @@ public class AdminProfileServlet extends HttpServlet {
 
     private Set<String> getColumns(Connection conn, String tableName) {
         Set<String> cols = new HashSet<>();
-        try (PreparedStatement ps = conn.prepareStatement(
-                "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = ?")) {
-            ps.setString(1, tableName.toUpperCase());
+        String sql = "SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = LOWER(?)";
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, tableName);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
                     cols.add(rs.getString(1).toUpperCase());
@@ -53,7 +53,7 @@ public class AdminProfileServlet extends HttpServlet {
         Set<String> cols = getColumns(conn, tableName);
         if (!cols.isEmpty() && !cols.contains("PROFILE_IMAGE")) {
             try (Statement st = conn.createStatement()) {
-                st.executeUpdate("ALTER TABLE " + tableName + " ADD (PROFILE_IMAGE VARCHAR2(500))");
+                st.executeUpdate("ALTER TABLE " + tableName + " ADD COLUMN IF NOT EXISTS PROFILE_IMAGE VARCHAR(500)");
             } catch (SQLException ignored) {}
         }
     }
@@ -187,16 +187,17 @@ public class AdminProfileServlet extends HttpServlet {
                     Set<String> empCols = getColumns(conn, "EMPLOYEE");
                     if (!empCols.isEmpty()) {
                         String nameCol = empCols.contains("EMPLOYEE_NAME") ? "EMPLOYEE_NAME" : "NAME";
-                        boolean hasPhone = empCols.contains("PHONE_NUMBER") || empCols.contains("PHONE");
-                        String phoneCol = empCols.contains("PHONE_NUMBER") ? "PHONE_NUMBER" : "PHONE";
+                        String phoneCol = empCols.contains("PHONE_NUM") ? "PHONE_NUM" :
+                                         (empCols.contains("PHONE_NUMBER") ? "PHONE_NUMBER" :
+                                         (empCols.contains("PHONE") ? "PHONE" : null));
 
-                        String sql = hasPhone
+                        String sql = (phoneCol != null)
                                 ? "UPDATE EMPLOYEE SET " + nameCol + " = ?, EMAIL = ?, " + phoneCol + " = ? WHERE EMPLOYEE_ID = ?"
                                 : "UPDATE EMPLOYEE SET " + nameCol + " = ?, EMAIL = ? WHERE EMPLOYEE_ID = ?";
                         try (PreparedStatement ps = conn.prepareStatement(sql)) {
                             ps.setString(1, name);
                             ps.setString(2, email);
-                            if (hasPhone) {
+                            if (phoneCol != null) {
                                 ps.setString(3, phone);
                                 ps.setInt(4, adminUser.getEmployeeId());
                             } else {

@@ -223,17 +223,17 @@ public class VehicleServlet extends HttpServlet {
         if (contentType == null || !contentType.toLowerCase().startsWith("multipart/")) return;
 
         try (Connection conn = DBConnection.getConnection()) {
-            Set cols = new HashSet();
+            Set<String> cols = new HashSet<>();
             boolean renewalIdNotNull = false;
 
             try (PreparedStatement psM = conn.prepareStatement(
-                    "SELECT COLUMN_NAME, NULLABLE FROM USER_TAB_COLUMNS WHERE TABLE_NAME = 'DOCUMENT'");
+                    "SELECT column_name, is_nullable FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = 'document'");
                  ResultSet rsM = psM.executeQuery()) {
                 while (rsM.next()) {
                     String colName = rsM.getString(1).toUpperCase();
                     String nullable = rsM.getString(2);
                     cols.add(colName);
-                    if ("RENEWAL_ID".equals(colName) && "N".equalsIgnoreCase(nullable)) {
+                    if ("RENEWAL_ID".equals(colName) && "NO".equalsIgnoreCase(nullable)) {
                         renewalIdNotNull = true;
                     }
                 }
@@ -241,18 +241,18 @@ public class VehicleServlet extends HttpServlet {
 
             if (!cols.contains("VEHICLE_ID")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (VEHICLE_ID NUMBER)");
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS VEHICLE_ID INTEGER");
                 } catch (SQLException ignored) {}
             }
             if (!cols.contains("UPLOADED_BY")) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (UPLOADED_BY VARCHAR2(20))");
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS UPLOADED_BY VARCHAR(20)");
                 } catch (SQLException ignored) {}
             }
             // Pastikan RENEWAL_ID membenarkan NULL supaya dokumen kenderaan boleh disimpan sebelum permohonan renewal dibuat
             if (renewalIdNotNull) {
                 try (Statement st = conn.createStatement()) {
-                    st.executeUpdate("ALTER TABLE DOCUMENT MODIFY (RENEWAL_ID NULL)");
+                    st.executeUpdate("ALTER TABLE DOCUMENT ALTER COLUMN RENEWAL_ID DROP NOT NULL");
                 } catch (SQLException ignored) {}
             }
 
@@ -263,9 +263,8 @@ public class VehicleServlet extends HttpServlet {
             String fallbackDocType = request.getParameter("docType");
             int fileIdx = 0;
 
-            Collection parts = request.getParts();
-            for (Object obj : parts) {
-                Part part = (Part) obj;
+            Collection<Part> parts = request.getParts();
+            for (Part part : parts) {
                 if (!"geranFile".equals(part.getName()) || part.getSize() <= 0) continue;
 
                 String submitted = part.getSubmittedFileName();

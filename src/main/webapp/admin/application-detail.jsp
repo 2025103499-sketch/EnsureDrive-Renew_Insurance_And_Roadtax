@@ -72,7 +72,8 @@
         Set docCols = new HashSet();
 
         try (PreparedStatement psM = conn.prepareStatement(
-                "SELECT TABLE_NAME, COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME IN ('CUSTOMER','VEHICLE','INSURANCE','RENEWAL','DOCUMENT')");
+                "SELECT UPPER(table_name), UPPER(column_name) FROM information_schema.columns " +
+                "WHERE table_schema = 'public' AND LOWER(table_name) IN ('customer','vehicle','insurance','renewal','document')");
              ResultSet rsM = psM.executeQuery()) {
             while (rsM.next()) {
                 String t = rsM.getString(1).toUpperCase();
@@ -86,14 +87,16 @@
         }
 
         String nameExpr = custCols.contains("NAME") ? "c.NAME" : (custCols.contains("FULL_NAME") ? "c.FULL_NAME" : "'Customer'");
-        String phoneExpr = custCols.contains("PHONE_NUMBER") ? "c.PHONE_NUMBER" : (custCols.contains("PHONE") ? "c.PHONE" : "NULL");
+        String phoneExpr = custCols.contains("PHONE_NUM") ? "c.PHONE_NUM" :
+                          (custCols.contains("PHONE_NUMBER") ? "c.PHONE_NUMBER" :
+                          (custCols.contains("PHONE") ? "c.PHONE" : "NULL"));
         String emailExpr = custCols.contains("EMAIL") ? "c.EMAIL" : "NULL";
         String adminCol = renCols.contains("ADMIN_NOTES") ? "r.ADMIN_NOTES" : "NULL AS ADMIN_NOTES";
-        String priceExpr = insCols.contains("PRICE_PER_YEAR") ? "NVL(i.PRICE_PER_YEAR, 0)" : "0";
+        String priceExpr = insCols.contains("PRICE_PER_YEAR") ? "COALESCE(i.PRICE_PER_YEAR, 0)" : "0";
         String periodExpr = insCols.contains("POLICY_PERIOD") ? "i.POLICY_PERIOD" : "'1 Year'";
-        String ncdExpr = insCols.contains("NCD") ? "NVL(i.NCD, 0)" : "0";
+        String ncdExpr = insCols.contains("NCD") ? "COALESCE(i.NCD, 0)" : "0";
 
-        String sql = "SELECT r.RENEWAL_ID, r.VEHICLE_ID, r.RENEWAL_DATE, NVL(r.STATUS, 'Pending Review') AS STATUS, " + adminCol + ", " +
+        String sql = "SELECT r.RENEWAL_ID, r.VEHICLE_ID, r.RENEWAL_DATE, COALESCE(r.STATUS, 'Pending Review') AS STATUS, " + adminCol + ", " +
                      nameExpr + " AS CUSTOMER_NAME, " + phoneExpr + " AS CUSTOMER_PHONE, " + emailExpr + " AS CUSTOMER_EMAIL, " +
                      "v.PLATE_NUMBER, v.BRAND, v.MODEL, v.VEHICLE_TYPE, v.VEHICLE_YEAR, v.ENGINE_CAPACITY, " +
                      "i.INSURANCE_TYPE, i.COVERAGE_TYPE, " + periodExpr + " AS POLICY_PERIOD, " + priceExpr + " AS PRICE_PER_YEAR, " + ncdExpr + " AS NCD " +
