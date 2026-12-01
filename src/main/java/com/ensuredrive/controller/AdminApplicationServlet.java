@@ -112,6 +112,20 @@ public class AdminApplicationServlet extends HttpServlet {
             }
         } catch (SQLException ignored) {}
 
+        // Buang sebarang trigger lama daripada migrasi Oracle pada RENEWAL & PAYMENT yang menimpa status
+        try (PreparedStatement psTrg = conn.prepareStatement(
+                "SELECT tgname, tgrelid::regclass::text FROM pg_trigger " +
+                "WHERE NOT tgisinternal AND tgrelid::regclass::text IN ('renewal', 'payment')");
+             ResultSet rsTrg = psTrg.executeQuery()) {
+            while (rsTrg.next()) {
+                String tgName = rsTrg.getString(1);
+                String tblName = rsTrg.getString(2);
+                try (Statement stDropTrg = conn.createStatement()) {
+                    stDropTrg.executeUpdate("DROP TRIGGER IF EXISTS \"" + tgName + "\" ON " + tblName);
+                } catch (SQLException ignored) {}
+            }
+        } catch (SQLException ignored) {}
+
         Set<String> docCols = getColumns(conn, "DOCUMENT");
         if (!docCols.isEmpty()) {
             if (!docCols.contains("VEHICLE_ID")) {
@@ -303,7 +317,7 @@ public class AdminApplicationServlet extends HttpServlet {
         DecimalFormat df = new DecimalFormat("#,##0.00");
 
         try (Connection conn = DBConnection.getConnection()) {
-            // Jalankan DDL sebelum memulakan transaksi supaya tidak berlaku table lock
+            // Jalankan DDL & buang trigger/kekangan lama sebelum memulakan transaksi
             ensureSchemaColumns(conn);
             conn.setAutoCommit(false);
 
@@ -517,6 +531,10 @@ public class AdminApplicationServlet extends HttpServlet {
                     }
                 }
 
+                // 1. Kemas kini jadual PAYMENT dahulu
+                syncPaymentTableCompleted(conn, renewalId);
+
+                // 2. Kemas kini RENEWAL paling akhir supaya tidak ditimpa oleh apa-apa
                 int rowsUpdated = 0;
                 try (PreparedStatement psRen = conn.prepareStatement(
                         "UPDATE RENEWAL SET STATUS = 'Renewal Completed' WHERE RENEWAL_ID = ?")) {
@@ -531,8 +549,6 @@ public class AdminApplicationServlet extends HttpServlet {
                     return;
                 }
 
-                syncPaymentTableCompleted(conn, renewalId);
-
                 sendCustomerNotification(conn, customerId, renewalId, vehicleId,
                         "Renewal Completed & Settled (" + formattedId + ")",
                         "Great news! Your insurance & road tax renewal for " + plateNumber +
@@ -540,7 +556,16 @@ public class AdminApplicationServlet extends HttpServlet {
                         "success");
 
                 conn.commit();
-                setFlashSuccess(session, "Application " + formattedId + " marked as Renewal Completed!");
+
+                // Sahkan nilai sebenar dalam DB selepas commit
+                String verifiedStatus = "";
+                try (PreparedStatement psVer = conn.prepareStatement("SELECT STATUS FROM RENEWAL WHERE RENEWAL_ID = ?")) {
+                    psVer.setInt(1, renewalId);
+                    try (ResultSet rsVer = psVer.executeQuery()) {
+                        if (rsVer.next()) verifiedStatus = rsVer.getString(1);
+                    }
+                }
+                setFlashSuccess(session, "Application " + formattedId + " updated! Current DB Status: " + verifiedStatus);
 
             // ── UPLOAD DOKUMEN TAMBAHAN / MAKLUMAT PICKUP ──
             } else if ("uploadDocs".equals(action)) {
