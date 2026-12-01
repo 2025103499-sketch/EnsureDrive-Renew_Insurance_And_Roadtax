@@ -1,11 +1,8 @@
 package com.ensuredrive.controller;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -42,6 +39,20 @@ import com.ensuredrive.util.DBConnection;
 )
 public class AdminApplicationServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
+
+    private static class UploadedDocData {
+        String originalName;
+        String storedFileName;
+        String readableSize;
+        byte[] fileBytes;
+
+        UploadedDocData(String originalName, String storedFileName, String readableSize, byte[] fileBytes) {
+            this.originalName = originalName;
+            this.storedFileName = storedFileName;
+            this.readableSize = readableSize;
+            this.fileBytes = fileBytes;
+        }
+    }
 
     private Set<String> getColumns(Connection conn, String tableName) {
         Set<String> cols = new HashSet<>();
@@ -137,6 +148,11 @@ public class AdminApplicationServlet extends HttpServlet {
                     st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS UPLOADED_BY VARCHAR(20)");
                 } catch (SQLException ignored) {}
             }
+            if (!docCols.contains("FILE_DATA")) {
+                try (Statement st = conn.createStatement()) {
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS FILE_DATA BYTEA");
+                } catch (SQLException ignored) {}
+            }
         }
     }
 
@@ -227,23 +243,21 @@ public class AdminApplicationServlet extends HttpServlet {
         }
     }
 
-    private String getUploadDirectory() {
-        File dir = Paths.get(System.getProperty("user.home"), "ensuredrive_uploads", "documents").toFile();
-        if (!dir.exists()) {
-            dir.mkdirs();
-        }
-        return dir.getAbsolutePath();
+    private String formatFileSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        int exp = (int) (Math.log(bytes) / Math.log(1024));
+        char pre = "KMGTPE".charAt(exp - 1);
+        return String.format("%.1f %sB", bytes / Math.pow(1024, exp), pre);
     }
 
-    private List<String[]> saveUploadedFiles(HttpServletRequest request, String partFieldName, int renewalId)
+    private List<UploadedDocData> readUploadedFiles(HttpServletRequest request, String partFieldName, int renewalId)
             throws IOException, ServletException {
-        List<String[]> savedFiles = new ArrayList<>();
+        List<UploadedDocData> savedFiles = new ArrayList<>();
         String contentType = request.getContentType();
         if (contentType == null || !contentType.toLowerCase().startsWith("multipart/")) {
             return savedFiles;
         }
 
-        String uploadDir = getUploadDirectory();
         Collection<Part> parts = request.getParts();
         for (Part part : parts) {
             if (!partFieldName.equals(part.getName()) || part.getSize() <= 0) continue;
@@ -252,18 +266,18 @@ public class AdminApplicationServlet extends HttpServlet {
 
             String originalName = Paths.get(submitted).getFileName().toString();
             String safeName = System.currentTimeMillis() + "_ADMIN_REN" + renewalId + "_" + originalName.replaceAll("[^a-zA-Z0-9._-]", "_");
-            File targetFile = new File(uploadDir, safeName);
+            String readableSize = formatFileSize(part.getSize());
 
+            byte[] fileBytes;
             try (InputStream in = part.getInputStream()) {
-                Files.copy(in, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                fileBytes = in.readAllBytes();
             }
-            savedFiles.add(new String[]{originalName, safeName});
+            savedFiles.add(new UploadedDocData(originalName, safeName, readableSize, fileBytes));
         }
         return savedFiles;
     }
 
-    private void insertAdminDocumentRecord(Connection conn, int renewalId, int vehicleId, String docType,
-                                           String originalName, String storedFileName) {
+    private void insertAdminDocumentRecord(Connection conn, int renewalId, int vehicleId, String docType, UploadedDocData doc) {
         Set<String> cols = getColumns(conn, "DOCUMENT");
         if (cols.isEmpty() || !cols.contains("RENEWAL_ID")) return;
 
@@ -282,12 +296,18 @@ public class AdminApplicationServlet extends HttpServlet {
             colNames.add("DOC_TYPE"); placeholders.add("?"); params.add(docType);
         }
         if (cols.contains("FILE_NAME")) {
-            colNames.add("FILE_NAME"); placeholders.add("?"); params.add(originalName);
+            colNames.add("FILE_NAME"); placeholders.add("?"); params.add(doc.originalName);
         }
         if (cols.contains("FILE_PATH")) {
-            colNames.add("FILE_PATH"); placeholders.add("?"); params.add(storedFileName);
+            colNames.add("FILE_PATH"); placeholders.add("?"); params.add(doc.storedFileName);
         } else if (cols.contains("FILE_URL")) {
-            colNames.add("FILE_URL"); placeholders.add("?"); params.add(storedFileName);
+            colNames.add("FILE_URL"); placeholders.add("?"); params.add(doc.storedFileName);
+        }
+        if (cols.contains("FILE_SIZE")) {
+            colNames.add("FILE_SIZE"); placeholders.add("?"); params.add(doc.readableSize);
+        }
+        if (cols.contains("FILE_DATA")) {
+            colNames.add("FILE_DATA"); placeholders.add("?"); params.add(doc.fileBytes);
         }
         if (cols.contains("UPLOADED_BY")) {
             colNames.add("UPLOADED_BY"); placeholders.add("?"); params.add("ADMIN");
@@ -301,6 +321,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 for (int i = 0; i < params.size(); i++) {
                     Object p = params.get(i);
                     if (p instanceof Integer) ps.setInt(i + 1, (Integer) p);
+                    else if (p instanceof byte[]) ps.setBytes(i + 1, (byte[]) p);
                     else ps.setString(i + 1, p.toString());
                 }
                 ps.executeUpdate();
@@ -499,9 +520,9 @@ public class AdminApplicationServlet extends HttpServlet {
                     Date insDate = parseFlexibleDate(request.getParameter("insuranceExpiry"));
                     Date rtDate = parseFlexibleDate(request.getParameter("roadTaxExpiry"));
 
-                    List<String[]> finalFiles = saveUploadedFiles(request, "finalDocuments", renewalId);
-                    for (String[] f : finalFiles) {
-                        insertAdminDocumentRecord(conn, renewalId, vehicleId, "Official Renewal Certificate", f[0], f[1]);
+                    List<UploadedDocData> finalFiles = readUploadedFiles(request, "finalDocuments", renewalId);
+                    for (UploadedDocData f : finalFiles) {
+                        insertAdminDocumentRecord(conn, renewalId, vehicleId, "Official Renewal Certificate", f);
                     }
 
                     Set<String> vehCols = getColumns(conn, "VEHICLE");
@@ -596,9 +617,9 @@ public class AdminApplicationServlet extends HttpServlet {
                     if (docType == null || docType.trim().isEmpty()) docType = "Official Renewal Document";
                     String pickupNotes = request.getParameter("pickupNotes");
 
-                    List<String[]> savedFiles = saveUploadedFiles(request, "documentFiles", renewalId);
-                    for (String[] f : savedFiles) {
-                        insertAdminDocumentRecord(conn, renewalId, vehicleId, docType.trim(), f[0], f[1]);
+                    List<UploadedDocData> savedFiles = readUploadedFiles(request, "documentFiles", renewalId);
+                    for (UploadedDocData f : savedFiles) {
+                        insertAdminDocumentRecord(conn, renewalId, vehicleId, docType.trim(), f);
                     }
 
                     if (pickupNotes != null) {

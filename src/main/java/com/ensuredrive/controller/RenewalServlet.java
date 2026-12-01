@@ -1,11 +1,8 @@
 package com.ensuredrive.controller;
 
-import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
 import java.nio.file.Paths;
-import java.nio.file.StandardCopyOption;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.PreparedStatement;
@@ -121,7 +118,6 @@ public class RenewalServlet extends HttpServlet {
         LocalDate renewalWindowLimit = today.plusDays(60);
 
         try (Connection conn = DBConnection.getConnection()) {
-            // 1. Semak tahun kenderaan (tidak boleh renew jika kenderaan tahun terkini)
             try (PreparedStatement psVeh = conn.prepareStatement(
                     "SELECT VEHICLE_YEAR FROM VEHICLE WHERE VEHICLE_ID = ?")) {
                 psVeh.setInt(1, vehicleId);
@@ -135,7 +131,6 @@ public class RenewalServlet extends HttpServlet {
                 }
             }
 
-            // 2. Semak tarikh luput insurans (tidak boleh renew jika masih aktif > 60 hari)
             try (PreparedStatement psIns = conn.prepareStatement(
                     "SELECT EXPIRY_DATE FROM INSURANCE WHERE VEHICLE_ID = ? ORDER BY INSURANCE_ID DESC")) {
                 psIns.setInt(1, vehicleId);
@@ -149,7 +144,6 @@ public class RenewalServlet extends HttpServlet {
                 }
             }
 
-            // 3. Pastikan sekurang-kurangnya ada 1 dokumen (sama ada sedia ada pada kenderaan ATAU dimuat naik sekarang)
             if (!hasNewUploads) {
                 try (PreparedStatement psDoc = conn.prepareStatement(
                         "SELECT COUNT(*) FROM DOCUMENT WHERE VEHICLE_ID = ? AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
@@ -180,7 +174,7 @@ public class RenewalServlet extends HttpServlet {
             }
             if (latestRenewalId <= 0) return;
 
-            // A. Pautkan SEMUA dokumen sedia ada milik kenderaan ke RENEWAL_ID baharu supaya Admin dapat melihat semuanya
+            // A. Pautkan dokumen sedia ada milik kenderaan (termasuk FILE_DATA binari jika ada)
             try (PreparedStatement psUpd = conn.prepareStatement(
                     "UPDATE DOCUMENT SET RENEWAL_ID = ? " +
                     "WHERE VEHICLE_ID = ? AND RENEWAL_ID IS NULL AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
@@ -188,10 +182,9 @@ public class RenewalServlet extends HttpServlet {
                 psUpd.setInt(2, vehicleId);
                 int updated = psUpd.executeUpdate();
 
-                // Jika dokumen kenderaan sudah dipautkan pada renewal terdahulu, salin rekod rujukan ke renewal baharu
                 if (updated == 0) {
-                    String copySql = "INSERT INTO DOCUMENT (RENEWAL_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, UPLOADED_BY) " +
-                                     "SELECT DISTINCT ?, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, 'CUSTOMER' " +
+                    String copySql = "INSERT INTO DOCUMENT (RENEWAL_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, FILE_SIZE, FILE_DATA, UPLOADED_BY) " +
+                                     "SELECT DISTINCT ON (FILE_PATH) ?, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, FILE_SIZE, FILE_DATA, 'CUSTOMER' " +
                                      "FROM DOCUMENT WHERE VEHICLE_ID = ? AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'";
                     try (PreparedStatement psCopy = conn.prepareStatement(copySql)) {
                         psCopy.setInt(1, latestRenewalId);
@@ -201,12 +194,9 @@ public class RenewalServlet extends HttpServlet {
                 }
             }
 
-            // B. Simpan semua fail tambahan yang dimuat naik terus di halaman renewal.jsp
+            // B. Simpan semua fail baharu terus ke dalam lajur FILE_DATA (BYTEA) PostgreSQL
             String contentType = request.getContentType();
             if (contentType != null && contentType.toLowerCase().startsWith("multipart/")) {
-                File uploadDir = Paths.get(System.getProperty("user.home"), "ensuredrive_uploads", "documents").toFile();
-                if (!uploadDir.exists()) uploadDir.mkdirs();
-
                 String[] docTypes = request.getParameterValues("renewalDocTypes");
                 int fileIdx = 0;
 
@@ -225,20 +215,23 @@ public class RenewalServlet extends HttpServlet {
                     String originalName = Paths.get(submitted).getFileName().toString();
                     String safeName = System.currentTimeMillis() + "_" + fileIdx + "_REN" + latestRenewalId + "_" +
                                       originalName.replaceAll("[^a-zA-Z0-9._-]", "_");
-                    File targetFile = new File(uploadDir, safeName);
+                    String readableSize = formatFileSize(part.getSize());
 
+                    byte[] fileBytes;
                     try (InputStream in = part.getInputStream()) {
-                        Files.copy(in, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                        fileBytes = in.readAllBytes();
                     }
 
-                    String insSql = "INSERT INTO DOCUMENT (RENEWAL_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, UPLOADED_BY) " +
-                                    "VALUES (?, ?, ?, ?, ?, 'CUSTOMER')";
+                    String insSql = "INSERT INTO DOCUMENT (RENEWAL_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, FILE_SIZE, FILE_DATA, UPLOADED_BY) " +
+                                    "VALUES (?, ?, ?, ?, ?, ?, ?, 'CUSTOMER')";
                     try (PreparedStatement psIns = conn.prepareStatement(insSql)) {
                         psIns.setInt(1, latestRenewalId);
                         psIns.setInt(2, vehicleId);
                         psIns.setString(3, resolvedType);
                         psIns.setString(4, originalName);
                         psIns.setString(5, safeName);
+                        psIns.setString(6, readableSize);
+                        psIns.setBytes(7, fileBytes);
                         psIns.executeUpdate();
                     }
                 }
@@ -246,6 +239,13 @@ public class RenewalServlet extends HttpServlet {
         } catch (Exception e) {
             e.printStackTrace();
         }
+    }
+
+    private String formatFileSize(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        int exp = (int) (Math.log(bytes) / Math.log(1024));
+        char pre = "KMGTPE".charAt(exp - 1);
+        return String.format("%.1f %sB", bytes / Math.pow(1024, exp), pre);
     }
 
     private void ensureDocumentColumns(Connection conn) {
@@ -264,6 +264,11 @@ public class RenewalServlet extends HttpServlet {
             if (!cols.contains("UPLOADED_BY")) {
                 try (Statement st = conn.createStatement()) {
                     st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS UPLOADED_BY VARCHAR(20)");
+                } catch (SQLException ignored) {}
+            }
+            if (!cols.contains("FILE_DATA")) {
+                try (Statement st = conn.createStatement()) {
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD COLUMN IF NOT EXISTS FILE_DATA BYTEA");
                 } catch (SQLException ignored) {}
             }
         } catch (SQLException ignored) {}
