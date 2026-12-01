@@ -10,35 +10,28 @@ public class DBConnection {
     public static Connection getConnection() throws SQLException {
         try {
             Class.forName("org.postgresql.Driver");
-        } catch (ClassNotFoundException e) {
-            throw new SQLException("PostgreSQL JDBC Driver tidak ditemui dalam pom.xml", e);
-        }
+            String dbUrlEnv = System.getenv("DATABASE_URL");
 
-        String dbUrlEnv = System.getenv("DATABASE_URL");
-
-        if (dbUrlEnv != null && !dbUrlEnv.isEmpty()) {
-            try {
-                URI dbUri = new URI(dbUrlEnv);
-                String[] userInfo = dbUri.getUserInfo().split(":");
+            if (dbUrlEnv != null && !dbUrlEnv.trim().isEmpty()) {
+                URI dbUri = new URI(dbUrlEnv.trim());
+                String[] userInfo = dbUri.getUserInfo().split(":", 2);
                 String username = userInfo[0];
-                String password = userInfo[1];
-                int port = (dbUri.getPort() != -1) ? dbUri.getPort() : 5432;
-                String dbUrl = "jdbc:postgresql://" + dbUri.getHost() + ":" + port + dbUri.getPath() + "?sslmode=require";
+                String password = userInfo.length > 1 ? userInfo[1] : "";
 
-                return DriverManager.getConnection(dbUrl, username, password);
-            } catch (Exception e) {
-                throw new SQLException("Gagal memproses DATABASE_URL Heroku: " + e.getMessage(), e);
+                int port = dbUri.getPort() > 0 ? dbUri.getPort() : 5432;
+                String jdbcUrl = "jdbc:postgresql://" + dbUri.getHost() + ":" + port + dbUri.getPath() + "?sslmode=require";
+
+                return DriverManager.getConnection(jdbcUrl, username, password);
             }
-        } else {
-            // Sambungan terus menggunakan Heroku Postgres Credential
-            String host = "c5dcq5m80imki5.cluster-czrs8kj4isg7.us-east-1.rds.amazonaws.com";
-            String port = "5432";
-            String database = "dc5j0idbkq4s0g";
-            String username = "u29ira7kgb494o";
-            String password = "p263871fefdf24a120cf060a41c06c218d59886d8938e9f613336166431b9cb70";
 
-            String dbUrl = "jdbc:postgresql://" + host + ":" + port + "/" + database + "?sslmode=require";
-            return DriverManager.getConnection(dbUrl, username, password);
+            // Tetapan sandaran (fallback) jika dijalankan di localhost
+            return DriverManager.getConnection(
+                "jdbc:postgresql://localhost:5432/ensuredrive",
+                "postgres",
+                "postgres"
+            );
+        } catch (Exception e) {
+            throw new SQLException("Gagal memproses DATABASE_URL Heroku: " + e.getMessage(), e);
         }
     }
 }
