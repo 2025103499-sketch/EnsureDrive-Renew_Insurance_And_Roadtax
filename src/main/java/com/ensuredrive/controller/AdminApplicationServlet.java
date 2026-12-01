@@ -13,10 +13,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.text.DecimalFormat;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 import jakarta.servlet.ServletException;
@@ -51,6 +54,31 @@ public class AdminApplicationServlet extends HttpServlet {
             }
         } catch (SQLException ignored) {}
         return cols;
+    }
+
+    private Date parseFlexibleDate(String dateStr) {
+        if (dateStr == null || dateStr.trim().isEmpty()) return null;
+        String clean = dateStr.trim();
+        try {
+            return Date.valueOf(clean); // Format standard HTML5: yyyy-MM-dd
+        } catch (IllegalArgumentException e) {
+            try {
+                DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd-MMM-yyyy", Locale.ENGLISH);
+                return Date.valueOf(LocalDate.parse(clean, fmt));
+            } catch (Exception ex) {
+                return null;
+            }
+        }
+    }
+
+    private void setFlashError(HttpSession session, String msg) {
+        session.setAttribute("adminFlashError", msg);
+        session.setAttribute("flashError", msg);
+    }
+
+    private void setFlashSuccess(HttpSession session, String msg) {
+        session.setAttribute("adminFlashSuccess", msg);
+        session.setAttribute("flashSuccess", msg);
     }
 
     private void ensureSchemaColumns(Connection conn) {
@@ -88,9 +116,9 @@ public class AdminApplicationServlet extends HttpServlet {
         String s = status.trim().toUpperCase();
         if (s.contains("REJECT")) return -1;
         if (s.contains("RENEWAL COMPLETED") || s.equals("COMPLETED")) return 4;
-        if (s.equals("PAYMENT COMPLETED")) return 3;
+        if (s.equals("PAYMENT COMPLETED") || s.equals("PAID")) return 3;
         if (s.equals("APPROVED") || s.contains("PAYMENT REQUIRED") || s.contains("CONFIRMATION")) return 2;
-        return 1; // Pending Review / Verification
+        return 1;
     }
 
     private void sendCustomerNotification(Connection conn, int customerId, int renewalId, int vehicleId,
@@ -247,12 +275,13 @@ public class AdminApplicationServlet extends HttpServlet {
         try {
             renewalId = Integer.parseInt(request.getParameter("renewalId").trim());
         } catch (Exception e) {
+            setFlashError(session, "Invalid Renewal ID submitted.");
             response.sendRedirect(ctx + "/admin/applications.jsp");
             return;
         }
 
         if (redirect == null || redirect.trim().isEmpty()) {
-            redirect = "/admin/applications.jsp";
+            redirect = "/admin/application-detail.jsp?id=" + renewalId;
         }
         String formattedId = String.format("REN-%03d", renewalId);
         DecimalFormat df = new DecimalFormat("#,##0.00");
@@ -285,11 +314,10 @@ public class AdminApplicationServlet extends HttpServlet {
 
             int currentStage = getWorkflowStage(currentStatus);
 
-            // ── LANGKAH 1: APPROVE & SEND QUOTATION (Hanya sah pada Stage 1: Pending Review) ──
             if ("approveQuotation".equals(action)) {
                 if (currentStage != 1) {
                     conn.rollback();
-                    session.setAttribute("adminFlashError", "Susunan langkah tidak sah: Sebut harga hanya boleh dihantar semasa status 'Pending Review'.");
+                    setFlashError(session, "Quotation can only be sent while status is 'Pending Review'.");
                     response.sendRedirect(ctx + redirect);
                     return;
                 }
@@ -306,7 +334,7 @@ public class AdminApplicationServlet extends HttpServlet {
 
                 if (insuranceType == null || insuranceType.trim().isEmpty() || totalAmount <= 0) {
                     conn.rollback();
-                    session.setAttribute("adminFlashError", "Please select an Insurance Provider and enter a valid Total Amount.");
+                    setFlashError(session, "Please select an Insurance Provider and enter a valid Total Amount.");
                     response.sendRedirect(ctx + redirect);
                     return;
                 }
@@ -398,20 +426,19 @@ public class AdminApplicationServlet extends HttpServlet {
 
                 conn.commit();
                 if ("true".equalsIgnoreCase(openWhatsApp)) session.setAttribute("triggerWhatsAppForRenewal", renewalId);
-                session.setAttribute("adminFlashSuccess", "Step 1 Selesai: Sebut harga " + formattedId + " dihantar kepada pelanggan.");
+                setFlashSuccess(session, "Step 1 Completed: Quotation " + formattedId + " sent to customer.");
 
-            // ── LANGKAH 3: SETTLE & COMPLETE RENEWAL (Hanya sah pada Stage 3: Payment Completed) ──
             } else if ("settleRenewal".equals(action)) {
-                if (currentStage != 3) {
+                if (currentStage != 3 && currentStage != 4) {
                     conn.rollback();
-                    session.setAttribute("adminFlashError", "Tidak dibenarkan melompat langkah: Pelanggan mesti menyelesaikan bayaran ('Payment Completed') sebelum Admin boleh Settle permohonan ini.");
+                    setFlashError(session, "Cannot settle application (Current status: " + currentStatus + "). Customer must complete payment first.");
                     response.sendRedirect(ctx + redirect);
                     return;
                 }
 
-                String completionDateStr = request.getParameter("completionDate");
-                String insExpiryStr = request.getParameter("insuranceExpiry");
-                String rtExpiryStr = request.getParameter("roadTaxExpiry");
+                Date compDate = parseFlexibleDate(request.getParameter("completionDate"));
+                Date insDate = parseFlexibleDate(request.getParameter("insuranceExpiry"));
+                Date rtDate = parseFlexibleDate(request.getParameter("roadTaxExpiry"));
 
                 List<String[]> finalFiles = saveUploadedFiles(request, "finalDocuments", renewalId);
                 for (String[] f : finalFiles) {
@@ -422,13 +449,11 @@ public class AdminApplicationServlet extends HttpServlet {
                 List<String> vSets = new ArrayList<>();
                 List<Object> vParams = new ArrayList<>();
 
-                if (insExpiryStr != null && !insExpiryStr.trim().isEmpty()) {
-                    Date insDate = Date.valueOf(insExpiryStr.trim());
+                if (insDate != null) {
                     if (vehCols.contains("INSURANCE_EXPIRY")) { vSets.add("INSURANCE_EXPIRY = ?"); vParams.add(insDate); }
                     else if (vehCols.contains("INSURANCE_EXPIRY_DATE")) { vSets.add("INSURANCE_EXPIRY_DATE = ?"); vParams.add(insDate); }
                 }
-                if (rtExpiryStr != null && !rtExpiryStr.trim().isEmpty()) {
-                    Date rtDate = Date.valueOf(rtExpiryStr.trim());
+                if (rtDate != null) {
                     if (vehCols.contains("ROADTAX_EXPIRY")) { vSets.add("ROADTAX_EXPIRY = ?"); vParams.add(rtDate); }
                     else if (vehCols.contains("ROAD_TAX_EXPIRY")) { vSets.add("ROAD_TAX_EXPIRY = ?"); vParams.add(rtDate); }
                     else if (vehCols.contains("ROADTAX_EXPIRY_DATE")) { vSets.add("ROADTAX_EXPIRY_DATE = ?"); vParams.add(rtDate); }
@@ -452,11 +477,11 @@ public class AdminApplicationServlet extends HttpServlet {
                     List<String> iSets = new ArrayList<>();
                     List<Object> iParams = new ArrayList<>();
                     if (insCols.contains("STATUS")) { iSets.add("STATUS = ?"); iParams.add("Active"); }
-                    if (insCols.contains("START_DATE") && completionDateStr != null && !completionDateStr.trim().isEmpty()) {
-                        iSets.add("START_DATE = ?"); iParams.add(Date.valueOf(completionDateStr.trim()));
+                    if (insCols.contains("START_DATE") && compDate != null) {
+                        iSets.add("START_DATE = ?"); iParams.add(compDate);
                     }
-                    if (insCols.contains("EXPIRY_DATE") && insExpiryStr != null && !insExpiryStr.trim().isEmpty()) {
-                        iSets.add("EXPIRY_DATE = ?"); iParams.add(Date.valueOf(insExpiryStr.trim()));
+                    if (insCols.contains("EXPIRY_DATE") && insDate != null) {
+                        iSets.add("EXPIRY_DATE = ?"); iParams.add(insDate);
                     }
                     if (!iSets.isEmpty()) {
                         String updIns = "UPDATE INSURANCE SET " + String.join(", ", iSets) + " WHERE INSURANCE_ID = ?";
@@ -487,9 +512,8 @@ public class AdminApplicationServlet extends HttpServlet {
                         "success");
 
                 conn.commit();
-                session.setAttribute("adminFlashSuccess", "Application " + formattedId + " marked as Renewal Completed!");
+                setFlashSuccess(session, "Application " + formattedId + " marked as Renewal Completed!");
 
-            // ── UPLOAD DOKUMEN TAMBAHAN / MAKLUMAT PICKUP (Dari Application Management) ──
             } else if ("uploadDocs".equals(action)) {
                 String docType = request.getParameter("docType");
                 if (docType == null || docType.trim().isEmpty()) docType = "Official Renewal Document";
@@ -518,8 +542,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 sendCustomerNotification(conn, customerId, renewalId, vehicleId, notifTitle, notifMsg, "document");
 
                 conn.commit();
-                session.setAttribute("adminFlashSuccess",
-                        "Pickup info & additional documents updated for " + formattedId + " and customer notified.");
+                setFlashSuccess(session, "Pickup info & additional documents updated for " + formattedId + " and customer notified.");
 
             } else if ("saveNotes".equals(action)) {
                 String adminNotes = request.getParameter("adminNotes");
@@ -530,12 +553,12 @@ public class AdminApplicationServlet extends HttpServlet {
                     psNote.executeUpdate();
                 }
                 conn.commit();
-                session.setAttribute("adminFlashSuccess", "Internal notes saved for " + formattedId + ".");
+                setFlashSuccess(session, "Internal notes saved for " + formattedId + ".");
 
             } else if ("reject".equals(action)) {
                 if (currentStage >= 3 || currentStage == -1) {
                     conn.rollback();
-                    session.setAttribute("adminFlashError", "Permohonan yang sudah dibayar atau selesai tidak boleh ditolak.");
+                    setFlashError(session, "Paid or completed applications cannot be rejected.");
                     response.sendRedirect(ctx + redirect);
                     return;
                 }
@@ -553,7 +576,7 @@ public class AdminApplicationServlet extends HttpServlet {
                         "Your renewal request for " + plateNumber + " was rejected. Reason: " + cleanReason,
                         "alert");
                 conn.commit();
-                session.setAttribute("adminFlashSuccess", "Application " + formattedId + " has been rejected.");
+                setFlashSuccess(session, "Application " + formattedId + " has been rejected.");
 
             } else if ("deleteApplication".equals(action)) {
                 String[] childTables = {"DOCUMENT", "PAYMENT", "NOTIFICATION"};
@@ -569,16 +592,16 @@ public class AdminApplicationServlet extends HttpServlet {
                     psDel.executeUpdate();
                 }
                 conn.commit();
-                session.setAttribute("adminFlashSuccess", "Application " + formattedId + " deleted.");
+                setFlashSuccess(session, "Application " + formattedId + " deleted.");
                 response.sendRedirect(ctx + "/admin/applications.jsp");
                 return;
             } else {
                 conn.rollback();
-                session.setAttribute("adminFlashError", "Tindakan tidak sah atau melompat susunan langkah.");
+                setFlashError(session, "Invalid action: " + action);
             }
 
         } catch (Exception e) {
-            session.setAttribute("adminFlashError", "Error processing " + formattedId + ": " + e.getMessage());
+            setFlashError(session, "Error processing " + formattedId + ": " + e.getMessage());
         }
 
         response.sendRedirect(ctx + redirect);
