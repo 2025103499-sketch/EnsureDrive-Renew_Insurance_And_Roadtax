@@ -1,0 +1,384 @@
+<%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="java.sql.*, java.util.*, java.net.URLEncoder, java.lang.reflect.Method, com.ensuredrive.util.DBConnection" %>
+<%!
+    public String escTopbarHtml(String val) {
+        if (val == null) return "";
+        return val.replace("&", "&amp;")
+                  .replace("<", "&lt;")
+                  .replace(">", "&gt;")
+                  .replace("\"", "&quot;")
+                  .replace("'", "&#39;");
+    }
+
+    public String escTopbarJs(String val) {
+        if (val == null) return "";
+        return val.replace("\\", "\\\\")
+                  .replace("'", "\\'")
+                  .replace("\"", "\\\"")
+                  .replace("\r", "")
+                  .replace("\n", " ");
+    }
+
+    public String extractBeanProp(Object obj, String[] methods, String[] mapKeys) {
+        if (obj == null) return null;
+        if (obj instanceof Map) {
+            Map m = (Map) obj;
+            for (int i = 0; i != mapKeys.length; i++) {
+                Object v = m.get(mapKeys[i]);
+                if (v != null && !v.toString().trim().isEmpty()) return v.toString().trim();
+            }
+        } else {
+            for (int i = 0; i != methods.length; i++) {
+                try {
+                    Method m = obj.getClass().getMethod(methods[i], new Class[0]);
+                    Object res = m.invoke(obj, new Object[0]);
+                    if (res != null && !res.toString().trim().isEmpty()) return res.toString().trim();
+                } catch (Exception ignored) {}
+            }
+        }
+        return null;
+    }
+%>
+<%
+    String tbCtx = request.getContextPath();
+    Object empObj = session != null ? session.getAttribute("employee") : null;
+    if (empObj == null && session != null) empObj = session.getAttribute("admin");
+    Object custObj = session != null ? session.getAttribute("customer") : null;
+    if (custObj == null && session != null) custObj = session.getAttribute("user");
+
+    boolean isAdminUser = (empObj != null);
+    String displayName = "User";
+    String displayRole = isAdminUser ? "ADMIN" : "CUSTOMER";
+    int currentCustomerId = 0;
+    int currentEmployeeId = 0;
+
+    if (isAdminUser) {
+        String n = extractBeanProp(empObj,
+                new String[]{"getEmployeeName", "getName", "getFullName", "getUsername"},
+                new String[]{"employeeName", "EMPLOYEE_NAME", "name", "NAME"});
+        if (n != null) displayName = n;
+        String r = extractBeanProp(empObj,
+                new String[]{"getRole"},
+                new String[]{"role", "ROLE"});
+        if (r != null) displayRole = r.toUpperCase();
+        String eidStr = extractBeanProp(empObj,
+                new String[]{"getEmployeeId", "getAdminId", "getId"},
+                new String[]{"employeeId", "EMPLOYEE_ID", "adminId", "ADMIN_ID", "id"});
+        if (eidStr != null) {
+            try { currentEmployeeId = Integer.parseInt(eidStr); } catch (Exception ignored) {}
+        }
+    } else if (custObj != null) {
+        String n = extractBeanProp(custObj,
+                new String[]{"getName", "getFullName", "getCustomerName"},
+                new String[]{"name", "NAME", "fullName", "FULL_NAME"});
+        if (n != null) displayName = n;
+        String cidStr = extractBeanProp(custObj,
+                new String[]{"getCustomerId", "getId"},
+                new String[]{"customerId", "CUSTOMER_ID", "id"});
+        if (cidStr != null) {
+            try { currentCustomerId = Integer.parseInt(cidStr); } catch (Exception ignored) {}
+        }
+    }
+    if (currentCustomerId <= 0 && session != null && session.getAttribute("customerId") != null) {
+        try { currentCustomerId = Integer.parseInt(session.getAttribute("customerId").toString()); } catch (Exception ignored) {}
+    }
+
+    String avatarInitial = displayName.isEmpty() ? "U" : displayName.substring(0, 1).toUpperCase();
+    String storedTopPic = "";
+    if (session != null) {
+        Object sessPicObj = isAdminUser
+                ? session.getAttribute("adminProfilePicSession")
+                : session.getAttribute("customerProfilePicSession");
+        if (sessPicObj != null) {
+            storedTopPic = sessPicObj.toString().trim();
+        }
+    }
+
+    int unreadCount = 0;
+    List recentNotifs = new ArrayList();
+
+    try (Connection conn = DBConnection.getConnection()) {
+        if (storedTopPic.isEmpty()) {
+            if (isAdminUser && currentEmployeeId > 0) {
+                try (PreparedStatement psImg = conn.prepareStatement(
+                        "SELECT PROFILE_IMAGE FROM EMPLOYEE WHERE EMPLOYEE_ID = ?")) {
+                    psImg.setInt(1, currentEmployeeId);
+                    try (ResultSet rsImg = psImg.executeQuery()) {
+                        if (rsImg.next() && rsImg.getString("PROFILE_IMAGE") != null) {
+                            storedTopPic = rsImg.getString("PROFILE_IMAGE").trim();
+                            if (session != null) session.setAttribute("adminProfilePicSession", storedTopPic);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            } else if (!isAdminUser && currentCustomerId > 0) {
+                try (PreparedStatement psImg = conn.prepareStatement(
+                        "SELECT PROFILE_IMAGE FROM CUSTOMER WHERE CUSTOMER_ID = ?")) {
+                    psImg.setInt(1, currentCustomerId);
+                    try (ResultSet rsImg = psImg.executeQuery()) {
+                        if (rsImg.next() && rsImg.getString("PROFILE_IMAGE") != null) {
+                            storedTopPic = rsImg.getString("PROFILE_IMAGE").trim();
+                            if (session != null) session.setAttribute("customerProfilePicSession", storedTopPic);
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+
+        String tbl = isAdminUser ? "ADMIN_NOTIFICATION" : "NOTIFICATION";
+        Set cols = new HashSet();
+        try (PreparedStatement psMeta = conn.prepareStatement(
+                "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = ?")) {
+            psMeta.setString(1, tbl);
+            try (ResultSet rsMeta = psMeta.executeQuery()) {
+                while (rsMeta.next()) {
+                    cols.add(rsMeta.getString(1).toUpperCase());
+                }
+            }
+        }
+
+        if (!cols.isEmpty()) {
+            String idCol = cols.contains("NOTIFICATION_ID") ? "NOTIFICATION_ID" :
+                          (cols.contains("ADMIN_NOTIF_ID") ? "ADMIN_NOTIF_ID" :
+                          (cols.contains("NOTIF_ID") ? "NOTIF_ID" : "ROWNUM"));
+            String unreadWhere = "";
+            if (cols.contains("IS_READ") && cols.contains("STATUS")) {
+                unreadWhere = "(NVL(IS_READ, 0) = 0 OR UPPER(NVL(STATUS, 'UNREAD')) = 'UNREAD')";
+            } else if (cols.contains("IS_READ")) {
+                unreadWhere = "NVL(IS_READ, 0) = 0";
+            } else if (cols.contains("STATUS")) {
+                unreadWhere = "UPPER(NVL(STATUS, 'UNREAD')) = 'UNREAD'";
+            } else {
+                unreadWhere = "1 = 1";
+            }
+
+            if (!isAdminUser && cols.contains("CUSTOMER_ID") && currentCustomerId > 0) {
+                String cSql = "SELECT COUNT(*) FROM NOTIFICATION WHERE CUSTOMER_ID = ? AND " + unreadWhere;
+                try (PreparedStatement psC = conn.prepareStatement(cSql)) {
+                    psC.setInt(1, currentCustomerId);
+                    try (ResultSet rsC = psC.executeQuery()) {
+                        if (rsC.next()) unreadCount = rsC.getInt(1);
+                    }
+                }
+
+                String listSql = "SELECT * FROM (SELECT * FROM NOTIFICATION WHERE CUSTOMER_ID = ? ORDER BY " + idCol + " DESC) WHERE ROWNUM <= 6";
+                try (PreparedStatement psL = conn.prepareStatement(listSql)) {
+                    psL.setInt(1, currentCustomerId);
+                    try (ResultSet rsL = psL.executeQuery()) {
+                        while (rsL.next()) {
+                            Map m = new HashMap();
+                            m.put("title", cols.contains("TITLE") ? rsL.getString("TITLE") : "Notification");
+                            m.put("message", cols.contains("MESSAGE") ? rsL.getString("MESSAGE") : "");
+                            boolean isUnread = true;
+                            if (cols.contains("IS_READ")) isUnread = (rsL.getInt("IS_READ") == 0);
+                            m.put("unread", Boolean.valueOf(isUnread));
+                            recentNotifs.add(m);
+                        }
+                    }
+                }
+            } else if (isAdminUser) {
+                String cSql = "SELECT COUNT(*) FROM ADMIN_NOTIFICATION WHERE " + unreadWhere;
+                try (PreparedStatement psC = conn.prepareStatement(cSql);
+                     ResultSet rsC = psC.executeQuery()) {
+                    if (rsC.next()) unreadCount = rsC.getInt(1);
+                }
+
+                String listSql = "SELECT * FROM (SELECT * FROM ADMIN_NOTIFICATION ORDER BY " + idCol + " DESC) WHERE ROWNUM <= 6";
+                try (PreparedStatement psL = conn.prepareStatement(listSql);
+                     ResultSet rsL = psL.executeQuery()) {
+                    while (rsL.next()) {
+                        Map m = new HashMap();
+                        m.put("title", cols.contains("TITLE") ? rsL.getString("TITLE") : "Admin Alert");
+                        m.put("message", cols.contains("MESSAGE") ? rsL.getString("MESSAGE") : "");
+                        boolean isUnread = true;
+                        if (cols.contains("IS_READ")) isUnread = (rsL.getInt("IS_READ") == 0);
+                        m.put("unread", Boolean.valueOf(isUnread));
+                        recentNotifs.add(m);
+                    }
+                }
+            }
+        }
+    } catch (Exception ignored) {}
+
+    String topPicUrl = "";
+    if (!storedTopPic.isEmpty()) {
+        if (storedTopPic.startsWith("http") || storedTopPic.startsWith("/") || storedTopPic.startsWith("data:")) {
+            topPicUrl = storedTopPic;
+        } else {
+            topPicUrl = tbCtx + "/ProfileImageServlet?file=" + URLEncoder.encode(storedTopPic, "UTF-8");
+        }
+    }
+    boolean hasTopPic = !topPicUrl.isEmpty();
+
+    String notifPageUrl = isAdminUser
+            ? (tbCtx + "/admin/notification.jsp")
+            : (application.getResource("/customer/notifications.jsp") != null
+                ? (tbCtx + "/customer/notifications.jsp")
+                : (tbCtx + "/customer/tracker.jsp"));
+%>
+<header class="sticky top-0 z-30 h-16 bg-white border-b border-[#E5E7EB] px-4 sm:px-6 flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2.5 min-w-0">
+        <!-- Butang Menu (Hamburger) untuk Telefon Pintar & Tablet -->
+        <button type="button" onclick="openMobileNav()" aria-label="Open navigation" title="Menu"
+                class="<%= isAdminUser ? "lg:hidden" : "md:hidden" %> p-2 -ml-1 rounded-xl bg-[#F5F6F8] text-[#202124] hover:bg-[#F5D001] transition-colors shrink-0">
+            <i data-lucide="menu" class="w-5 h-5"></i>
+        </button>
+
+        <span class="text-xs font-semibold text-[#6B7280] truncate">
+            <%= isAdminUser ? "EnsureDrive Management Console" : "EnsureDrive Customer Portal" %>
+        </span>
+    </div>
+
+    <div class="flex items-center gap-3 sm:gap-4 shrink-0">
+        <!-- Notification Bell with Yellow Dot Pop-Up -->
+        <div class="relative">
+            <button type="button" onclick="toggleTopbarNotifMenu()"
+                    class="relative p-2 rounded-xl text-[#374151] hover:bg-[#F3F4F6] transition-colors"
+                    title="Notifications">
+                <i data-lucide="bell" class="w-5 h-5"></i>
+                <% if (unreadCount > 0) { %>
+                    <span class="absolute top-1.5 right-1.5 flex h-2.5 w-2.5">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#F5D001] opacity-90"></span>
+                        <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#F5D001] ring-2 ring-white"></span>
+                    </span>
+                <% } %>
+            </button>
+
+            <!-- Notification Dropdown (Every Notification Item Has a Yellow Dot) -->
+            <div id="topbarNotifDropdown"
+                 class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#E5E7EB] rounded-2xl shadow-xl z-50 overflow-hidden">
+                <div class="px-4 py-3 bg-[#F9FAFB] border-b border-[#E5E7EB] flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2 h-2 rounded-full bg-[#F5D001]"></span>
+                        <span class="font-poppins text-xs font-bold text-[#202124]">Notifications</span>
+                    </div>
+                    <% if (unreadCount > 0) { %>
+                        <span class="px-2 py-0.5 bg-[#FEF9C3] border border-[#F5D001] text-[#202124] rounded-full text-[10px] font-bold">
+                            <%= unreadCount %> New
+                        </span>
+                    <% } %>
+                </div>
+
+                <div class="max-h-72 overflow-y-auto divide-y divide-[#F3F4F6]">
+                    <% if (recentNotifs.isEmpty()) { %>
+                        <div class="p-6 text-center text-xs text-[#6B7280]">No notifications yet.</div>
+                    <% } else { %>
+                        <%
+                            for (int nIdx = 0; nIdx != recentNotifs.size(); nIdx++) {
+                                Map nItem = (Map) recentNotifs.get(nIdx);
+                                String nTitle = (String) nItem.get("title");
+                                String nMsg = (String) nItem.get("message");
+                        %>
+                            <a href="<%= notifPageUrl %>" class="flex items-start gap-3 p-3.5 hover:bg-[#F9FAFB] transition-colors">
+                                <span class="w-2.5 h-2.5 rounded-full bg-[#F5D001] ring-2 ring-[#F5D001]/30 mt-1 shrink-0"></span>
+                                <div class="min-w-0 flex-1">
+                                    <div class="text-xs font-bold text-[#202124] truncate"><%= escTopbarHtml(nTitle) %></div>
+                                    <div class="text-[11px] text-[#6B7280] line-clamp-2 mt-0.5"><%= escTopbarHtml(nMsg) %></div>
+                                </div>
+                            </a>
+                        <% } %>
+                    <% } %>
+                </div>
+
+                <a href="<%= notifPageUrl %>"
+                   class="block text-center py-2.5 bg-[#F9FAFB] border-t border-[#E5E7EB] text-xs font-bold text-[#202124] hover:bg-[#F3F4F6]">
+                    View All Notifications
+                </a>
+            </div>
+        </div>
+
+        <!-- User Profile Badge -->
+        <div class="flex items-center gap-2.5">
+            <% if (hasTopPic) { %>
+                <div onclick="openAvatarLightbox('<%= escTopbarJs(topPicUrl) %>', '<%= escTopbarJs(displayName) %>')"
+                     title="Click to view profile picture"
+                     class="relative group w-8 h-8 rounded-full overflow-hidden bg-[#202124] cursor-pointer ring-0 hover:ring-2 hover:ring-[#F5D001] transition-all shrink-0">
+                    <img src="<%= escTopbarHtml(topPicUrl) %>" alt="<%= escTopbarHtml(displayName) %>"
+                         class="w-full h-full object-cover group-hover:scale-110 transition-transform duration-200" />
+                    <div class="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                        <i data-lucide="zoom-in" class="w-3.5 h-3.5 text-white"></i>
+                    </div>
+                </div>
+            <% } else { %>
+                <div class="w-8 h-8 rounded-full bg-[#202124] text-white font-poppins font-bold text-xs flex items-center justify-center shrink-0">
+                    <%= escTopbarHtml(avatarInitial) %>
+                </div>
+            <% } %>
+
+            <div class="leading-tight hidden sm:block">
+                <div class="text-xs font-bold text-[#202124]"><%= escTopbarHtml(displayName) %></div>
+                <div class="text-[10px] font-semibold text-[#6B7280] uppercase"><%= escTopbarHtml(displayRole) %></div>
+            </div>
+        </div>
+    </div>
+</header>
+
+<!-- Modal Pratonton Gambar Profil -->
+<div id="globalAvatarLightboxModal"
+     onclick="if(event.target === this) closeAvatarLightbox();"
+     class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+    <div class="relative bg-white rounded-2xl p-4 max-w-md w-full shadow-2xl border border-[rgba(32,33,36,0.12)]">
+        <div class="flex items-center justify-between mb-3">
+            <span id="lightboxUserName" class="font-poppins font-bold text-sm text-[#333333]">Profile Picture</span>
+            <button type="button" onclick="closeAvatarLightbox()"
+                    class="p-1.5 rounded-lg bg-[#F5F6F8] text-[#333333] hover:bg-[#E0E0E0] transition-colors">
+                <i data-lucide="x" class="w-4 h-4"></i>
+            </button>
+        </div>
+        <div class="w-full aspect-square rounded-xl overflow-hidden bg-[#202124] flex items-center justify-center">
+            <img id="lightboxPreviewImage" src="" alt="Profile Preview" class="w-full h-full object-contain" />
+        </div>
+    </div>
+</div>
+
+<script>
+    function openMobileNav() {
+        var drawer = document.getElementById('mobileNavDrawer');
+        if (drawer) {
+            drawer.classList.remove('hidden');
+            if (typeof lucide !== 'undefined') lucide.createIcons();
+        }
+    }
+
+    function closeMobileNav() {
+        var drawer = document.getElementById('mobileNavDrawer');
+        if (drawer) drawer.classList.add('hidden');
+    }
+
+    function toggleTopbarNotifMenu() {
+        var el = document.getElementById('topbarNotifDropdown');
+        if (el) el.classList.toggle('hidden');
+    }
+
+    document.addEventListener('click', function(e) {
+        var dd = document.getElementById('topbarNotifDropdown');
+        if (dd && !dd.parentElement.contains(e.target)) {
+            dd.classList.add('hidden');
+        }
+    });
+
+    function openAvatarLightbox(imgUrl, userName) {
+        if (!imgUrl) return;
+        var modal = document.getElementById('globalAvatarLightboxModal');
+        var imgEl = document.getElementById('lightboxPreviewImage');
+        var nameEl = document.getElementById('lightboxUserName');
+        if (modal && imgEl) {
+            imgEl.src = imgUrl;
+            if (nameEl) nameEl.textContent = userName || 'Profile Picture';
+            modal.classList.remove('hidden');
+        }
+    }
+
+    function closeAvatarLightbox() {
+        var modal = document.getElementById('globalAvatarLightboxModal');
+        var imgEl = document.getElementById('lightboxPreviewImage');
+        if (modal) modal.classList.add('hidden');
+        if (imgEl) imgEl.src = '';
+    }
+
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') {
+            closeAvatarLightbox();
+            closeMobileNav();
+        }
+    });
+</script>

@@ -1,0 +1,271 @@
+package com.ensuredrive.controller;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
+import java.sql.Connection;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.LocalDate;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.Set;
+
+import jakarta.servlet.ServletException;
+import jakarta.servlet.annotation.MultipartConfig;
+import jakarta.servlet.annotation.WebServlet;
+import jakarta.servlet.http.HttpServlet;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import jakarta.servlet.http.HttpSession;
+import jakarta.servlet.http.Part;
+
+import com.ensuredrive.dao.RenewalDAO;
+import com.ensuredrive.model.Customer;
+import com.ensuredrive.util.DBConnection;
+
+@WebServlet("/RenewalServlet")
+@MultipartConfig(
+    fileSizeThreshold = 1024 * 1024 * 2,
+    maxFileSize = 1024 * 1024 * 15,
+    maxRequestSize = 1024 * 1024 * 50
+)
+public class RenewalServlet extends HttpServlet {
+    private static final long serialVersionUID = 1L;
+
+    @Override
+    protected void doPost(HttpServletRequest request, HttpServletResponse response)
+            throws ServletException, IOException {
+
+        request.setCharacterEncoding("UTF-8");
+        HttpSession session = request.getSession(false);
+
+        if (session == null || session.getAttribute("customer") == null) {
+            response.sendRedirect(request.getContextPath() + "/login.jsp?tab=customer");
+            return;
+        }
+
+        Customer customer = (Customer) session.getAttribute("customer");
+        String vehicleIdStr = request.getParameter("vehicleId");
+        String renewalType = request.getParameter("renewalType");
+
+        if (vehicleIdStr == null || vehicleIdStr.trim().isEmpty()) {
+            request.setAttribute("submitError", "Please select an eligible vehicle to proceed.");
+            request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
+            return;
+        }
+
+        try {
+            int vehicleId = Integer.parseInt(vehicleIdStr.trim());
+            boolean hasNewUploads = hasUploadedParts(request);
+
+            String eligibilityError = validateVehicleRenewalEligibility(vehicleId, hasNewUploads);
+            if (eligibilityError != null) {
+                request.setAttribute("submitError", eligibilityError);
+                request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
+                return;
+            }
+
+            RenewalDAO renewalDAO = new RenewalDAO();
+            if (renewalDAO.hasActiveApplication(vehicleId)) {
+                request.setAttribute("submitError", "This vehicle already has an active renewal application currently in progress.");
+                request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
+                return;
+            }
+
+            boolean submitted = renewalDAO.submitRenewalApplication(customer.getCustomerId(), vehicleId, renewalType);
+            if (submitted) {
+                linkAndSaveAllDocumentsForRenewal(request, customer.getCustomerId(), vehicleId);
+                request.setAttribute("renewalSubmitted", true);
+                request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
+            } else {
+                request.setAttribute("submitError", "Unable to submit your renewal application. Please try again.");
+                request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
+            }
+
+        } catch (NumberFormatException e) {
+            request.setAttribute("submitError", "Invalid vehicle selection.");
+            request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
+        } catch (SQLException e) {
+            e.printStackTrace();
+            request.setAttribute("submitError", "Database error: " + e.getMessage());
+            request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
+        }
+    }
+
+    private boolean hasUploadedParts(HttpServletRequest request) {
+        String contentType = request.getContentType();
+        if (contentType == null || !contentType.toLowerCase().startsWith("multipart/")) {
+            return false;
+        }
+        try {
+            for (Part part : request.getParts()) {
+                if ("renewalDocFile".equals(part.getName()) && part.getSize() > 0 &&
+                    part.getSubmittedFileName() != null && !part.getSubmittedFileName().trim().isEmpty()) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    private String validateVehicleRenewalEligibility(int vehicleId, boolean hasNewUploads) throws SQLException {
+        LocalDate today = LocalDate.now();
+        int currentYear = today.getYear();
+        LocalDate renewalWindowLimit = today.plusDays(60);
+
+        try (Connection conn = DBConnection.getConnection()) {
+            // 1. Semak tahun kenderaan (tidak boleh renew jika kenderaan tahun terkini)
+            try (PreparedStatement psVeh = conn.prepareStatement(
+                    "SELECT VEHICLE_YEAR FROM VEHICLE WHERE VEHICLE_ID = ?")) {
+                psVeh.setInt(1, vehicleId);
+                try (ResultSet rs = psVeh.executeQuery()) {
+                    if (rs.next()) {
+                        int vehYear = rs.getInt("VEHICLE_YEAR");
+                        if (vehYear >= currentYear) {
+                            return "Current-year vehicle (" + vehYear + ") cannot be renewed yet because first-year coverage is still active.";
+                        }
+                    }
+                }
+            }
+
+            // 2. Semak tarikh luput insurans (tidak boleh renew jika masih aktif > 60 hari)
+            try (PreparedStatement psIns = conn.prepareStatement(
+                    "SELECT EXPIRY_DATE FROM INSURANCE WHERE VEHICLE_ID = ? ORDER BY INSURANCE_ID DESC")) {
+                psIns.setInt(1, vehicleId);
+                try (ResultSet rs = psIns.executeQuery()) {
+                    if (rs.next()) {
+                        Date exp = rs.getDate("EXPIRY_DATE");
+                        if (exp != null && exp.toLocalDate().isAfter(renewalWindowLimit)) {
+                            return "Your policy is still active until " + exp.toString() + ". Renewal is only allowed within 60 days before expiry.";
+                        }
+                    }
+                }
+            }
+
+            // 3. Pastikan sekurang-kurangnya ada 1 dokumen (sama ada sedia ada pada kenderaan ATAU dimuat naik sekarang)
+            if (!hasNewUploads) {
+                try (PreparedStatement psDoc = conn.prepareStatement(
+                        "SELECT COUNT(*) FROM DOCUMENT WHERE VEHICLE_ID = ? AND NVL(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
+                    psDoc.setInt(1, vehicleId);
+                    try (ResultSet rs = psDoc.executeQuery()) {
+                        if (rs.next() && rs.getInt(1) == 0) {
+                            return "Please upload at least one supporting document (e.g., Vehicle Grant / Geran) before applying for renewal.";
+                        }
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    private void linkAndSaveAllDocumentsForRenewal(HttpServletRequest request, int customerId, int vehicleId) {
+        try (Connection conn = DBConnection.getConnection()) {
+            ensureDocumentColumns(conn);
+
+            int latestRenewalId = 0;
+            try (PreparedStatement psMax = conn.prepareStatement(
+                    "SELECT MAX(RENEWAL_ID) FROM RENEWAL WHERE CUSTOMER_ID = ? AND VEHICLE_ID = ?")) {
+                psMax.setInt(1, customerId);
+                psMax.setInt(2, vehicleId);
+                try (ResultSet rs = psMax.executeQuery()) {
+                    if (rs.next()) latestRenewalId = rs.getInt(1);
+                }
+            }
+            if (latestRenewalId <= 0) return;
+
+            // A. Pautkan SEMUA dokumen sedia ada milik kenderaan ke RENEWAL_ID baharu supaya Admin dapat melihat semuanya
+            try (PreparedStatement psUpd = conn.prepareStatement(
+                    "UPDATE DOCUMENT SET RENEWAL_ID = ? " +
+                    "WHERE VEHICLE_ID = ? AND RENEWAL_ID IS NULL AND NVL(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
+                psUpd.setInt(1, latestRenewalId);
+                psUpd.setInt(2, vehicleId);
+                int updated = psUpd.executeUpdate();
+
+                // Jika dokumen kenderaan sudah dipautkan pada renewal terdahulu, salin rekod rujukan ke renewal baharu
+                if (updated == 0) {
+                    String copySql = "INSERT INTO DOCUMENT (RENEWAL_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, UPLOADED_BY) " +
+                                     "SELECT DISTINCT ?, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, 'CUSTOMER' " +
+                                     "FROM DOCUMENT WHERE VEHICLE_ID = ? AND NVL(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'";
+                    try (PreparedStatement psCopy = conn.prepareStatement(copySql)) {
+                        psCopy.setInt(1, latestRenewalId);
+                        psCopy.setInt(2, vehicleId);
+                        psCopy.executeUpdate();
+                    }
+                }
+            }
+
+            // B. Simpan semua fail tambahan yang dimuat naik terus di halaman renewal.jsp
+            String contentType = request.getContentType();
+            if (contentType != null && contentType.toLowerCase().startsWith("multipart/")) {
+                File uploadDir = Paths.get(System.getProperty("user.home"), "ensuredrive_uploads", "documents").toFile();
+                if (!uploadDir.exists()) uploadDir.mkdirs();
+
+                String[] docTypes = request.getParameterValues("renewalDocTypes");
+                int fileIdx = 0;
+
+                Collection<Part> parts = request.getParts();
+                for (Part part : parts) {
+                    if (!"renewalDocFile".equals(part.getName()) || part.getSize() <= 0) continue;
+
+                    String submitted = part.getSubmittedFileName();
+                    if (submitted == null || submitted.trim().isEmpty()) continue;
+
+                    String resolvedType = (docTypes != null && fileIdx < docTypes.length && docTypes[fileIdx] != null && !docTypes[fileIdx].trim().isEmpty())
+                            ? docTypes[fileIdx].trim()
+                            : "Supporting Document";
+                    fileIdx++;
+
+                    String originalName = Paths.get(submitted).getFileName().toString();
+                    String safeName = System.currentTimeMillis() + "_" + fileIdx + "_REN" + latestRenewalId + "_" +
+                                      originalName.replaceAll("[^a-zA-Z0-9._-]", "_");
+                    File targetFile = new File(uploadDir, safeName);
+
+                    try (InputStream in = part.getInputStream()) {
+                        Files.copy(in, targetFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                    }
+
+                    String insSql = "INSERT INTO DOCUMENT (RENEWAL_ID, VEHICLE_ID, DOCUMENT_TYPE, FILE_NAME, FILE_PATH, UPLOADED_BY) " +
+                                    "VALUES (?, ?, ?, ?, ?, 'CUSTOMER')";
+                    try (PreparedStatement psIns = conn.prepareStatement(insSql)) {
+                        psIns.setInt(1, latestRenewalId);
+                        psIns.setInt(2, vehicleId);
+                        psIns.setString(3, resolvedType);
+                        psIns.setString(4, originalName);
+                        psIns.setString(5, safeName);
+                        psIns.executeUpdate();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    private void ensureDocumentColumns(Connection conn) {
+        try {
+            Set<String> cols = new HashSet<>();
+            try (PreparedStatement ps = conn.prepareStatement(
+                    "SELECT COLUMN_NAME FROM USER_TAB_COLUMNS WHERE TABLE_NAME = 'DOCUMENT'");
+                 ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) cols.add(rs.getString(1).toUpperCase());
+            }
+            if (!cols.contains("VEHICLE_ID")) {
+                try (Statement st = conn.createStatement()) {
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (VEHICLE_ID NUMBER)");
+                } catch (SQLException ignored) {}
+            }
+            if (!cols.contains("UPLOADED_BY")) {
+                try (Statement st = conn.createStatement()) {
+                    st.executeUpdate("ALTER TABLE DOCUMENT ADD (UPLOADED_BY VARCHAR2(20))");
+                } catch (SQLException ignored) {}
+            }
+        } catch (SQLException ignored) {}
+    }
+}
