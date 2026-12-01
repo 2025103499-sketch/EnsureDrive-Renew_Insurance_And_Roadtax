@@ -1,25 +1,25 @@
 package com.ensuredrive.util;
 
+import java.net.URI;
 import java.sql.Connection;
 import java.sql.DriverManager;
-import java.sql.SQLException;
 
 public class DBConnection {
-    private static final String URL = "jdbc:oracle:thin:@//localhost:1521/freepdb1"; // atau @localhost:1521/orclpdb
-    private static final String USER = "ENSUREDRIVE"; // tukar kepada username Oracle anda
-    private static final String PASS = "oracle";    // tukar kepada password Oracle anda
+    public static Connection getConnection() throws Exception {
+        String dbUrlEnv = System.getenv("DATABASE_URL");
 
-   
-    
-    public static Connection getConnection() throws SQLException {
-        try {
-            Class.forName("oracle.jdbc.driver.OracleDriver");
-            return DriverManager.getConnection(URL, USER, PASS);
-            
-        } catch (ClassNotFoundException e) {
-            throw new SQLException("Oracle JDBC Driver tidak ditemui. Pastikan ojdbc.jar ada dalam WEB-INF/lib.", e);
+        if (dbUrlEnv != null && !dbUrlEnv.isEmpty()) {
+            URI dbUri = new URI(dbUrlEnv);
+            String username = dbUri.getUserInfo().split(":")[0];
+            String password = dbUri.getUserInfo().split(":")[1];
+            String dbUrl = "jdbc:postgresql://" + dbUri.getHost() + ':' + dbUri.getPort() + dbUri.getPath() + "?sslmode=require";
+
+            Class.forName("org.postgresql.Driver");
+            return DriverManager.getConnection(dbUrl, username, password);
+        } else {
+            // Fallback untuk PostgreSQL tempatan (localhost) di komputer anda
+            Class.forName("org.postgresql.Driver");
+            return DriverManager.getConnection("jdbc:postgresql://localhost:5432/ensuredrive", "postgres", "password_anda");
         }
     }
-    
 }
-
