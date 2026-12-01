@@ -55,6 +55,7 @@
     String engineCap = "";
     int vehicleId = 0;
     int vehicleYear = 0;
+    int selectedAgencyId = 0;
     String insType = "";
     String covType = "First Party (Comprehensive)";
     String policyPeriod = "1 Year";
@@ -63,6 +64,7 @@
 
     List customerDocs = new ArrayList();
     List adminDocs = new ArrayList();
+    List agencies = new ArrayList();
 
     try (Connection conn = DBConnection.getConnection()) {
         Set custCols = new HashSet();
@@ -70,10 +72,11 @@
         Set insCols = new HashSet();
         Set renCols = new HashSet();
         Set docCols = new HashSet();
+        Set agCols  = new HashSet();
 
         try (PreparedStatement psM = conn.prepareStatement(
                 "SELECT UPPER(table_name), UPPER(column_name) FROM information_schema.columns " +
-                "WHERE table_schema = 'public' AND LOWER(table_name) IN ('customer','vehicle','insurance','renewal','document')");
+                "WHERE table_schema = 'public' AND LOWER(table_name) IN ('customer','vehicle','insurance','renewal','document','agency')");
              ResultSet rsM = psM.executeQuery()) {
             while (rsM.next()) {
                 String t = rsM.getString(1).toUpperCase();
@@ -83,6 +86,31 @@
                 else if ("INSURANCE".equals(t)) insCols.add(c);
                 else if ("RENEWAL".equals(t)) renCols.add(c);
                 else if ("DOCUMENT".equals(t)) docCols.add(c);
+                else if ("AGENCY".equals(t)) agCols.add(c);
+            }
+        }
+
+        // Muatkan senarai agensi daripada jadual AGENCY
+        if (!agCols.isEmpty()) {
+            String feePctExpr = agCols.contains("AGENCY_FEE_PERCENT") ? "COALESCE(AGENCY_FEE_PERCENT, 0)" : "0";
+            String svcChgExpr = agCols.contains("SERVICE_CHARGE") ? "COALESCE(SERVICE_CHARGE, 0)" : "0";
+            String agSql = "SELECT AGENCY_ID, AGENCY_NAME, " + feePctExpr + " AS FEE_PCT, " + svcChgExpr + " AS SVC_CHG " +
+                           "FROM AGENCY ORDER BY AGENCY_ID ASC";
+            try (PreparedStatement psAg = conn.prepareStatement(agSql);
+                 ResultSet rsAg = psAg.executeQuery()) {
+                Set seenAgNames = new HashSet();
+                while (rsAg.next()) {
+                    String agName = rsAg.getString("AGENCY_NAME");
+                    if (agName == null || agName.trim().isEmpty() || seenAgNames.contains(agName.trim())) continue;
+                    seenAgNames.add(agName.trim());
+
+                    Map ag = new HashMap();
+                    ag.put("id", rsAg.getInt("AGENCY_ID"));
+                    ag.put("name", agName.trim());
+                    ag.put("feePct", rsAg.getDouble("FEE_PCT"));
+                    ag.put("svcChg", rsAg.getDouble("SVC_CHG"));
+                    agencies.add(ag);
+                }
             }
         }
 
@@ -95,11 +123,13 @@
         String priceExpr = insCols.contains("PRICE_PER_YEAR") ? "COALESCE(i.PRICE_PER_YEAR, 0)" : "0";
         String periodExpr = insCols.contains("POLICY_PERIOD") ? "i.POLICY_PERIOD" : "'1 Year'";
         String ncdExpr = insCols.contains("NCD") ? "COALESCE(i.NCD, 0)" : "0";
+        String agIdExpr = insCols.contains("AGENCY_ID") ? "COALESCE(i.AGENCY_ID, 0)" : "0";
 
         String sql = "SELECT r.RENEWAL_ID, r.VEHICLE_ID, r.RENEWAL_DATE, COALESCE(r.STATUS, 'Pending Review') AS STATUS, " + adminCol + ", " +
                      nameExpr + " AS CUSTOMER_NAME, " + phoneExpr + " AS CUSTOMER_PHONE, " + emailExpr + " AS CUSTOMER_EMAIL, " +
                      "v.PLATE_NUMBER, v.BRAND, v.MODEL, v.VEHICLE_TYPE, v.VEHICLE_YEAR, v.ENGINE_CAPACITY, " +
-                     "i.INSURANCE_TYPE, i.COVERAGE_TYPE, " + periodExpr + " AS POLICY_PERIOD, " + priceExpr + " AS PRICE_PER_YEAR, " + ncdExpr + " AS NCD " +
+                     "i.INSURANCE_TYPE, i.COVERAGE_TYPE, " + periodExpr + " AS POLICY_PERIOD, " + priceExpr + " AS PRICE_PER_YEAR, " +
+                     ncdExpr + " AS NCD, " + agIdExpr + " AS AGENCY_ID " +
                      "FROM RENEWAL r " +
                      "JOIN CUSTOMER c ON r.CUSTOMER_ID = c.CUSTOMER_ID " +
                      "JOIN VEHICLE v ON r.VEHICLE_ID = v.VEHICLE_ID " +
@@ -128,6 +158,7 @@
                     if (rs.getString("POLICY_PERIOD") != null) policyPeriod = rs.getString("POLICY_PERIOD");
                     quotedPrice = rs.getDouble("PRICE_PER_YEAR");
                     ncd = rs.getDouble("NCD");
+                    selectedAgencyId = rs.getInt("AGENCY_ID");
                 } else {
                     response.sendRedirect(ctx + "/admin/applications.jsp");
                     return;
@@ -135,7 +166,7 @@
             }
         }
 
-        // Ambil dokumen daripada jadual DOCUMENT sahaja
+        // Ambil dokumen daripada jadual DOCUMENT
         if (!docCols.isEmpty()) {
             String docSql = docCols.contains("VEHICLE_ID")
                     ? "SELECT * FROM DOCUMENT WHERE RENEWAL_ID = ? OR (VEHICLE_ID = ? AND RENEWAL_ID IS NULL) ORDER BY DOCUMENT_ID DESC"
@@ -222,14 +253,6 @@
                         </span>
                     </div>
                 </div>
-
-                <% if (stage == 4) { %>
-                    <a href="<%= ctx %>/admin/applications.jsp"
-                       class="inline-flex items-center gap-2 px-4 py-2.5 bg-[#F5D001] text-[#202124] font-bold rounded-xl text-xs hover:bg-[#E0BD00] shadow-sm">
-                        <i data-lucide="folder-plus" class="w-4 h-4"></i>
-                        <span>Upload Pickup / Extra Docs in Management</span>
-                    </a>
-                <% } %>
             </div>
 
             <!-- Flash Messages -->
@@ -361,42 +384,111 @@
                         <input type="hidden" name="renewalId" value="<%= renewalId %>" />
                         <input type="hidden" name="redirect" value="/admin/application-detail.jsp?id=<%= renewalId %>" />
 
+                        <!-- Baris 1: Pilihan Agensi & Insurans -->
                         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                             <div>
-                                <label class="block text-xs font-semibold text-[#374151] mb-1">Insurance Provider *</label>
-                                <select name="insuranceType" required class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs">
-                                    <option value="Allianz" <%= "Allianz".equalsIgnoreCase(insType) ? "selected" : "" %>>Allianz General</option>
-                                    <option value="Etiqa" <%= "Etiqa".equalsIgnoreCase(insType) ? "selected" : "" %>>Etiqa Takaful</option>
-                                    <option value="Zurich" <%= "Zurich".equalsIgnoreCase(insType) ? "selected" : "" %>>Zurich Takaful</option>
-                                    <option value="Takaful Malaysia" <%= "Takaful Malaysia".equalsIgnoreCase(insType) ? "selected" : "" %>>Takaful Malaysia</option>
-                                    <option value="Kurnia" <%= "Kurnia".equalsIgnoreCase(insType) ? "selected" : "" %>>Kurnia Insurans</option>
+                                <label class="block text-xs font-semibold text-[#374151] mb-1">Partner Agency *</label>
+                                <select id="agencySelect" name="agencyId" onchange="autoCalculateQuote()"
+                                        class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs font-medium">
+                                    <% if (agencies.isEmpty()) { %>
+                                        <option value="0" data-feepct="0" data-svc="0">Direct / Default Agency (RM 0.00)</option>
+                                    <% } else { %>
+                                        <% for (int a = 0; a < agencies.size(); a++) {
+                                            Map ag = (Map) agencies.get(a);
+                                            int agId = (Integer) ag.get("id");
+                                            String agName = (String) ag.get("name");
+                                            double feePct = (Double) ag.get("feePct");
+                                            double svcChg = (Double) ag.get("svcChg");
+                                            boolean isSel = (selectedAgencyId > 0 && selectedAgencyId == agId) || (selectedAgencyId == 0 && a == 0);
+                                        %>
+                                            <option value="<%= agId %>" data-feepct="<%= feePct %>" data-svc="<%= svcChg %>" <%= isSel ? "selected" : "" %>>
+                                                <%= escDetailHtml(agName) %>
+                                            </option>
+                                        <% } %>
+                                    <% } %>
                                 </select>
                             </div>
+
+                            <div>
+                                <label class="block text-xs font-semibold text-[#374151] mb-1">Insurance Provider *</label>
+                                <select id="insuranceTypeSelect" name="insuranceType" onchange="autoCalculateQuote()" required
+                                        class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs">
+                                    <option value="Allianz" data-mult="1.05" <%= "Allianz".equalsIgnoreCase(insType) ? "selected" : "" %>>Allianz General</option>
+                                    <option value="Etiqa" data-mult="1.00" <%= "Etiqa".equalsIgnoreCase(insType) ? "selected" : "" %>>Etiqa Takaful</option>
+                                    <option value="Zurich" data-mult="1.02" <%= "Zurich".equalsIgnoreCase(insType) ? "selected" : "" %>>Zurich Takaful</option>
+                                    <option value="Takaful Malaysia" data-mult="0.98" <%= "Takaful Malaysia".equalsIgnoreCase(insType) ? "selected" : "" %>>Takaful Malaysia</option>
+                                    <option value="Kurnia" data-mult="0.96" <%= "Kurnia".equalsIgnoreCase(insType) ? "selected" : "" %>>Kurnia Insurans</option>
+                                </select>
+                            </div>
+
                             <div>
                                 <label class="block text-xs font-semibold text-[#374151] mb-1">Coverage Type *</label>
-                                <select name="coverageType" class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs">
+                                <select id="coverageTypeSelect" name="coverageType" onchange="autoCalculateQuote()"
+                                        class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs">
                                     <option value="First Party (Comprehensive)" <%= covType.contains("First") ? "selected" : "" %>>First Party (Comprehensive)</option>
                                     <option value="Third Party, Fire & Theft">Third Party, Fire &amp; Theft</option>
                                     <option value="Third Party Only" <%= covType.contains("Third Party Only") ? "selected" : "" %>>Third Party Only</option>
                                 </select>
                             </div>
+
                             <div>
                                 <label class="block text-xs font-semibold text-[#374151] mb-1">Policy Period</label>
-                                <select name="policyPeriod" class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs">
+                                <select id="policyPeriodSelect" name="policyPeriod" onchange="autoCalculateQuote()"
+                                        class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs">
                                     <option value="1 Year" selected>1 Year</option>
                                     <option value="6 Months">6 Months</option>
                                 </select>
                             </div>
-                            <div>
-                                <label class="block text-xs font-semibold text-[#374151] mb-1">Total Quotation (RM) *</label>
-                                <input type="number" step="0.01" min="1" name="totalAmount" required placeholder="e.g. 850.00"
-                                       class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs font-bold" />
+                        </div>
+
+                        <!-- Baris 2: Auto-Calculation Insurans + Caj Agensi + Caj Tambahan Manual -->
+                        <div class="p-4 bg-[#F9FAFB] border border-[#E5E7EB] rounded-2xl space-y-3">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-[#202124] flex items-center gap-1.5">
+                                    <i data-lucide="calculator" class="w-4 h-4 text-[#2878C7]"></i>
+                                    Auto-Calculated Insurance &amp; Agency Breakdown
+                                </span>
+                                <span class="text-[11px] text-[#6B7280]">
+                                    Engine: <strong><%= escDetailHtml(engineCap.isEmpty() ? "1500" : engineCap) %>cc</strong> &bull;
+                                    NCD: <strong><%= String.format("%.0f", ncd) %>%</strong>
+                                </span>
+                            </div>
+
+                            <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-[#6B7280] mb-1">Auto Base Insurance (RM)</label>
+                                    <input type="number" step="0.01" id="autoBaseInsurance" readonly
+                                           class="w-full px-3.5 py-2 bg-white border border-[#E5E7EB] rounded-xl text-xs font-semibold text-[#374151]" />
+                                    <span class="text-[10px] text-[#6B7280]">After NCD + 8% SST + RM10 Stamp</span>
+                                </div>
+
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-[#6B7280] mb-1">Agency Commission / Fee (RM)</label>
+                                    <input type="number" step="0.01" id="autoAgencyFee" readonly
+                                           class="w-full px-3.5 py-2 bg-white border border-[#E5E7EB] rounded-xl text-xs font-semibold text-[#374151]" />
+                                    <span id="agencyRateHint" class="text-[10px] text-[#6B7280]">From Agency table</span>
+                                </div>
+
+                                <div>
+                                    <label class="block text-[11px] font-semibold text-[#374151] mb-1">Additional Charges / Road Tax (RM)</label>
+                                    <input type="number" step="0.01" min="0" id="extraChargeInput" value="0.00" oninput="recalcGrandTotal()"
+                                           class="w-full px-3.5 py-2 bg-white border border-[#D1D5DB] rounded-xl text-xs font-bold text-[#202124]" />
+                                    <span class="text-[10px] text-[#6B7280]">Road tax, windscreen, runner fee</span>
+                                </div>
+
+                                <div>
+                                    <label class="block text-[11px] font-bold text-[#202124] mb-1">Total Quotation (RM) *</label>
+                                    <input type="number" step="0.01" min="1" id="totalAmountInput" name="totalAmount" required
+                                           class="w-full px-3.5 py-2 bg-[#F5D001]/20 border border-[#F5D001] rounded-xl text-xs font-extrabold text-[#202124]" />
+                                    <span class="text-[10px] text-emerald-700 font-medium">Auto-summed (editable)</span>
+                                </div>
                             </div>
                         </div>
 
                         <div>
                             <label class="block text-xs font-semibold text-[#374151] mb-1">Quotation Breakdown / Note to Customer</label>
-                            <input type="text" name="quotationNote" placeholder="e.g. Includes RM 90.00 Road Tax + Windscreen Coverage"
+                            <input type="text" id="quotationNoteInput" name="quotationNote"
+                                   placeholder="Auto-generated breakdown will appear here..."
                                    class="w-full px-3.5 py-2.5 bg-[#F9FAFB] border border-[#D1D5DB] rounded-xl text-xs" />
                         </div>
 
@@ -461,7 +553,7 @@
                 </div>
             </div>
 
-            <!-- STEP 3 CARD: SETTLE & COMPLETE RENEWAL (Hanya terbuka apabila stage == 3) -->
+            <!-- STEP 3 CARD: SETTLE & COMPLETE RENEWAL -->
             <div class="bg-white border <%= stage == 3 ? "border-purple-400 ring-2 ring-purple-100" : "border-[#E5E7EB]" %> rounded-2xl p-6 shadow-sm <%= stage < 3 ? "opacity-60" : "" %>">
                 <div class="flex items-center justify-between mb-4">
                     <div class="flex items-center gap-2.5">
@@ -551,6 +643,85 @@
 
     <script>
         lucide.createIcons();
+
+        const VEH_TYPE = "<%= escDetailJs(vehicleType) %>";
+        const ENGINE_CC = parseInt("<%= escDetailJs(engineCap.replaceAll("[^0-9]", "")) %>") || 1500;
+        const NCD_PCT = parseFloat("<%= ncd %>") || 0;
+
+        function autoCalculateQuote() {
+            const agSel = document.getElementById('agencySelect');
+            const insSel = document.getElementById('insuranceTypeSelect');
+            const covSel = document.getElementById('coverageTypeSelect');
+            const perSel = document.getElementById('policyPeriodSelect');
+            if (!agSel || !insSel) return;
+
+            // 1. Kadar asas mengikut jenis kenderaan & CC enjin (Tarif Malaysia)
+            let grossTariff = 680.00;
+            if (VEH_TYPE.toLowerCase().includes('motor')) {
+                grossTariff = ENGINE_CC <= 150 ? 140.00 : (ENGINE_CC <= 250 ? 220.00 : 380.00);
+            } else {
+                if (ENGINE_CC <= 1000) grossTariff = 520.00;
+                else if (ENGINE_CC <= 1400) grossTariff = 650.00;
+                else if (ENGINE_CC <= 1650) grossTariff = 780.00;
+                else if (ENGINE_CC <= 2200) grossTariff = 1050.00;
+                else grossTariff = 1450.00;
+            }
+
+            // 2. Pelarasan mengikut Coverage Type
+            const covVal = covSel.value;
+            if (covVal.includes('Third Party Only')) {
+                grossTariff = grossTariff * 0.35;
+            } else if (covVal.includes('Fire & Theft')) {
+                grossTariff = grossTariff * 0.70;
+            }
+
+            // 3. Pelarasan mengikut Syarikat Insurans & Tempoh Polisi
+            const providerMult = parseFloat(insSel.options[insSel.selectedIndex].dataset.mult) || 1.0;
+            const periodMult = perSel.value === '6 Months' ? 0.55 : 1.0;
+            grossTariff = grossTariff * providerMult * periodMult;
+
+            // 4. Tolak NCD + Tambah 8% SST + RM10.00 Duti Setem
+            const afterNcd = grossTariff * (1 - (NCD_PCT / 100.0));
+            const baseInsuranceTotal = (afterNcd * 1.08) + 10.00;
+
+            // 5. Kira caj agensi daripada jadual AGENCY (Peratusan % + Caj Tetap RM)
+            const agOpt = agSel.options[agSel.selectedIndex];
+            const feePct = parseFloat(agOpt.dataset.feepct) || 0;
+            const svcChg = parseFloat(agOpt.dataset.svc) || 0;
+            const agencyFeeTotal = (baseInsuranceTotal * (feePct / 100.0)) + svcChg;
+
+            document.getElementById('autoBaseInsurance').value = baseInsuranceTotal.toFixed(2);
+            document.getElementById('autoAgencyFee').value = agencyFeeTotal.toFixed(2);
+            document.getElementById('agencyRateHint').textContent =
+                feePct.toFixed(2) + "% + RM " + svcChg.toFixed(2) + " (" + agOpt.text.trim() + ")";
+
+            recalcGrandTotal();
+        }
+
+        function recalcGrandTotal() {
+            const baseIns = parseFloat(document.getElementById('autoBaseInsurance').value) || 0;
+            const agFee   = parseFloat(document.getElementById('autoAgencyFee').value) || 0;
+            const extra   = parseFloat(document.getElementById('extraChargeInput').value) || 0;
+
+            const grandTotal = baseIns + agFee + extra;
+            document.getElementById('totalAmountInput').value = grandTotal.toFixed(2);
+
+            const agSel = document.getElementById('agencySelect');
+            const agName = agSel ? agSel.options[agSel.selectedIndex].text.trim() : "Agency";
+            const noteEl = document.getElementById('quotationNoteInput');
+            if (noteEl) {
+                noteEl.value = "Insurance Base (incl. 8% SST & Stamp): RM " + baseIns.toFixed(2) +
+                               " | " + agName + " Fee: RM " + agFee.toFixed(2) +
+                               " | Additional/Road Tax: RM " + extra.toFixed(2);
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', function() {
+            if (document.getElementById('agencySelect')) {
+                autoCalculateQuote();
+            }
+        });
+
         function openPreview(vUrl, dUrl, title) {
             document.getElementById('previewTitle').textContent = title;
             document.getElementById('previewFrame').src = vUrl;

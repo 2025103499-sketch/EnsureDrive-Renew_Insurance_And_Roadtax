@@ -136,6 +136,13 @@ public class AdminApplicationServlet extends HttpServlet {
             }
         } catch (SQLException ignored) {}
 
+        Set<String> insCols = getColumns(conn, "INSURANCE");
+        if (!insCols.isEmpty() && !insCols.contains("AGENCY_ID")) {
+            try (Statement st = conn.createStatement()) {
+                st.executeUpdate("ALTER TABLE INSURANCE ADD COLUMN IF NOT EXISTS AGENCY_ID INTEGER");
+            } catch (SQLException ignored) {}
+        }
+
         Set<String> docCols = getColumns(conn, "DOCUMENT");
         if (!docCols.isEmpty()) {
             if (!docCols.contains("VEHICLE_ID")) {
@@ -401,6 +408,9 @@ public class AdminApplicationServlet extends HttpServlet {
                         return;
                     }
 
+                    int agencyId = 0;
+                    try { agencyId = Integer.parseInt(request.getParameter("agencyId").trim()); } catch (Exception ignored) {}
+
                     String insuranceType = request.getParameter("insuranceType");
                     String coverageType = request.getParameter("coverageType");
                     String policyPeriod = request.getParameter("policyPeriod");
@@ -425,6 +435,7 @@ public class AdminApplicationServlet extends HttpServlet {
                     if (insuranceId != null && insuranceId > 0) {
                         List<String> sets = new ArrayList<>();
                         List<Object> params = new ArrayList<>();
+                        if (insCols.contains("AGENCY_ID") && agencyId > 0) { sets.add("AGENCY_ID = ?"); params.add(agencyId); }
                         if (insCols.contains("INSURANCE_TYPE")) { sets.add("INSURANCE_TYPE = ?"); params.add(insuranceType.trim()); }
                         if (insCols.contains("COVERAGE_TYPE")) { sets.add("COVERAGE_TYPE = ?"); params.add(coverageType.trim()); }
                         if (insCols.contains("POLICY_PERIOD")) { sets.add("POLICY_PERIOD = ?"); params.add(policyPeriod.trim()); }
@@ -450,6 +461,7 @@ public class AdminApplicationServlet extends HttpServlet {
                         List<Object> params = new ArrayList<>();
 
                         if (insCols.contains("VEHICLE_ID") && vehicleId > 0) { colNames.add("VEHICLE_ID"); placeholders.add("?"); params.add(vehicleId); }
+                        if (insCols.contains("AGENCY_ID") && agencyId > 0) { colNames.add("AGENCY_ID"); placeholders.add("?"); params.add(agencyId); }
                         if (insCols.contains("INSURANCE_TYPE")) { colNames.add("INSURANCE_TYPE"); placeholders.add("?"); params.add(insuranceType.trim()); }
                         if (insCols.contains("COVERAGE_TYPE")) { colNames.add("COVERAGE_TYPE"); placeholders.add("?"); params.add(coverageType.trim()); }
                         if (insCols.contains("POLICY_PERIOD")) { colNames.add("POLICY_PERIOD"); placeholders.add("?"); params.add(policyPeriod.trim()); }
