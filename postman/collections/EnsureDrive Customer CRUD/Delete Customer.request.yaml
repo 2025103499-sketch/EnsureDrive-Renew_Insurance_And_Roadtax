@@ -1,0 +1,5 @@
+$kind: http-request
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/customers/45
+method: GET
+examples: .resources/Delete Customer.resources/examples
+order: 4000

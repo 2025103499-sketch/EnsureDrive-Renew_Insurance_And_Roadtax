@@ -1,0 +1,10 @@
+# Use this workspace to collaborate
+workspace:
+  id: dd76a9d2-9eaf-4a2e-84d7-b7e9c5ff4df4
+
+localResources:
+  specs:
+    - ../postman/specs/EnsureDrive Customer API/EnsureDrive Customer API.yaml
+resourceNameMappings:
+  specs:
+    - ../postman/specs/EnsureDrive Customer API/EnsureDrive Customer API.yaml: EnsureDrive Customer API

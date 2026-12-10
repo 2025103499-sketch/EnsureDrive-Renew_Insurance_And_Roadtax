@@ -1,0 +1,16 @@
+$kind: http-request
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/customers/45
+method: PUT
+body:
+  type: text
+  content: "{\r
+
+    \  \"name\": \"Aiman Hakim Bin Roslan\",\r
+
+    \  \"phoneNum\": \"0198887777\",\r
+
+    \  \"address\": \"Skudai, Johor\"\r
+
+    }"
+examples: .resources/Update Customer.resources/examples
+order: 3000

@@ -1,0 +1,45 @@
+$kind: http-example
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/customers
+  method: POST
+  body:
+    type: text
+    content: "{\r
+
+      \  \"name\": \"Aiman Hakim\",\r
+
+      \  \"identityCardNum\": \"020514015523\",\r
+
+      \  \"age\": 24,\r
+
+      \  \"email\": \"aiman.test@uitm.edu.my\",\r
+
+      \  \"phoneNum\": \"0123456789\",\r
+
+      \  \"password\": \"password123\",\r
+
+      \  \"address\": \"Johor Bahru, Johor\"\r
+
+      }"
+response:
+  statusCode: 201
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "168"
+    Date: Thu, 10 Dec 2026 04:21:29 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      {
+        "customerId": 45,
+        "name": "Aiman Hakim",
+        "identityCardNum": "020514015523",
+        "age": 24,
+        "email": "aiman.test@uitm.edu.my",
+        "phoneNum": "0123456789",
+        "address": "Johor Bahru, Johor"
+      }
+order: 1000

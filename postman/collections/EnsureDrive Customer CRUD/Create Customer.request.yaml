@@ -1,0 +1,24 @@
+$kind: http-request
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/customers
+method: POST
+body:
+  type: text
+  content: "{\r
+
+    \  \"name\": \"Aiman Hakim\",\r
+
+    \  \"identityCardNum\": \"020514015523\",\r
+
+    \  \"age\": 24,\r
+
+    \  \"email\": \"aiman.test@uitm.edu.my\",\r
+
+    \  \"phoneNum\": \"0123456789\",\r
+
+    \  \"password\": \"password123\",\r
+
+    \  \"address\": \"Johor Bahru, Johor\"\r
+
+    }"
+examples: .resources/Create Customer.resources/examples
+order: 1000

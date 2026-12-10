@@ -1,0 +1,21 @@
+$kind: http-example
+name: Delete Customer
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/customers/45
+  method: DELETE
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "49"
+    Date: Thu, 10 Dec 2026 04:56:00 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      {
+        "message": "Customer ID 45 deleted successfully"
+      }
+order: 2000
