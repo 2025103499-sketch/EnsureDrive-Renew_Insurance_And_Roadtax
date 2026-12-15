@@ -1,0 +1,24 @@
+$kind: http-request
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles
+method: POST
+body:
+  type: json
+  content: "{\r
+
+    \  \"customerId\": 1,\r
+
+    \  \"plateNumber\": \"JWU 8899\",\r
+
+    \  \"vehicleType\": \"Car\",\r
+
+    \  \"model\": \"Myvi\",\r
+
+    \  \"brand\": \"Perodua\",\r
+
+    \  \"vehicleYear\": 2023,\r
+
+    \  \"engineCapacity\": \"1500cc\"\r
+
+    }"
+examples: .resources/Add Vehicle.resources/examples
+order: 1000

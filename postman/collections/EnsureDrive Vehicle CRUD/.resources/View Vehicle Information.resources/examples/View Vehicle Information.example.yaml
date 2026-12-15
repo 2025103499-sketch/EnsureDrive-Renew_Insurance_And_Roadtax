@@ -1,0 +1,59 @@
+$kind: http-example
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles
+  method: GET
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "684"
+    Date: Tue, 15 Dec 2026 18:17:00 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      [
+        {
+          "vehicleId": 1,
+          "customerId": 21,
+          "plateNumber": "AKT6970",
+          "vehicleType": "Motorcycle",
+          "model": "LC135",
+          "brand": "Yamaha",
+          "vehicleYear": 2017,
+          "engineCapacity": "120"
+        },
+        {
+          "vehicleId": 2,
+          "customerId": 43,
+          "plateNumber": "PPD233",
+          "vehicleType": "Car",
+          "model": "Axia Style",
+          "brand": "Perodua",
+          "vehicleYear": 2019,
+          "engineCapacity": "998"
+        },
+        {
+          "vehicleId": 3,
+          "customerId": 44,
+          "plateNumber": "XEN",
+          "vehicleType": "Car",
+          "model": "296 Gtb",
+          "brand": "Ferrari",
+          "vehicleYear": 2025,
+          "engineCapacity": "3000"
+        },
+        {
+          "vehicleId": 34,
+          "customerId": 1,
+          "plateNumber": "JWU 8899",
+          "vehicleType": "Car",
+          "model": "Myvi",
+          "brand": "Perodua",
+          "vehicleYear": 2023,
+          "engineCapacity": "1500cc"
+        }
+      ]
+order: 1000

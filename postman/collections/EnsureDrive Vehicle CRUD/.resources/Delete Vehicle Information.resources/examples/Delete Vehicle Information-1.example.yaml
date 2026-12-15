@@ -1,0 +1,22 @@
+$kind: http-example
+name: Delete Vehicle Information
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles/34
+  method: DELETE
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "60"
+    Date: Tue, 15 Dec 2026 18:24:31 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      {
+        "message": "Vehicle deleted successfully",
+        "vehicleId": 34
+      }
+order: 2000

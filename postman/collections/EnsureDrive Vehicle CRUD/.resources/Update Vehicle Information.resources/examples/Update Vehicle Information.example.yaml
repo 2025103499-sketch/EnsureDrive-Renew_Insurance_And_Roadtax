@@ -1,0 +1,38 @@
+$kind: http-example
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles/34
+  method: PUT
+  body:
+    type: json
+    content: "{\r
+
+      \  \"plateNumber\": \"JWU 9999\",\r
+
+      \  \"model\": \"Bezza\",\r
+
+      \  \"engineCapacity\": \"1300cc\"\r
+
+      }"
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "170"
+    Date: Tue, 15 Dec 2026 18:21:56 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      {
+        "vehicleId": 34,
+        "customerId": 1,
+        "plateNumber": "JWU 9999",
+        "vehicleType": "Car",
+        "model": "Bezza",
+        "brand": "Perodua",
+        "vehicleYear": 2023,
+        "engineCapacity": "1300cc"
+      }
+order: 1000

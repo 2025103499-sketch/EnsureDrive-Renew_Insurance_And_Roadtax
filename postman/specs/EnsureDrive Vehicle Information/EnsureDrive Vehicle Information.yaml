@@ -1,0 +1,275 @@
+openapi: 3.0.0
+info:
+  title: EnsureDrive Vehicle Information
+  version: 1.0.0
+  description: ''
+servers:
+  - url: 'http://localhost:8080'
+paths:
+  /EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles:
+    post:
+      summary: Add Vehicle
+      responses:
+        '201':
+          description: Add Vehicle
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 169
+            Date:
+              schema:
+                type: string
+              example: 'Tue, 15 Dec 2026 18:16:13 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vehicleId:
+                    type: integer
+                  customerId:
+                    type: integer
+                  plateNumber:
+                    type: string
+                  vehicleType:
+                    type: string
+                  model:
+                    type: string
+                  brand:
+                    type: string
+                  vehicleYear:
+                    type: integer
+                  engineCapacity:
+                    type: string
+                    format: color
+              example:
+                vehicleId: 34
+                customerId: 1
+                plateNumber: JWU 8899
+                vehicleType: Car
+                model: Myvi
+                brand: Perodua
+                vehicleYear: 2023
+                engineCapacity: 1500cc
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                customerId:
+                  type: integer
+                plateNumber:
+                  type: string
+                vehicleType:
+                  type: string
+                model:
+                  type: string
+                brand:
+                  type: string
+                vehicleYear:
+                  type: integer
+                engineCapacity:
+                  type: string
+                  format: color
+            example:
+              customerId: 1
+              plateNumber: JWU 8899
+              vehicleType: Car
+              model: Myvi
+              brand: Perodua
+              vehicleYear: 2023
+              engineCapacity: 1500cc
+    get:
+      summary: View Vehicle Information
+      responses:
+        '200':
+          description: View Vehicle Information
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 684
+            Date:
+              schema:
+                type: string
+              example: 'Tue, 15 Dec 2026 18:17:00 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    vehicleId:
+                      type: integer
+                    customerId:
+                      type: integer
+                    plateNumber:
+                      type: string
+                    vehicleType:
+                      type: string
+                    model:
+                      type: string
+                    brand:
+                      type: string
+                    vehicleYear:
+                      type: integer
+                    engineCapacity:
+                      type: string
+                      format: color
+              example:
+                - vehicleId: 1
+                  customerId: 21
+                  plateNumber: AKT6970
+                  vehicleType: Motorcycle
+                  model: LC135
+                  brand: Yamaha
+                  vehicleYear: 2017
+                  engineCapacity: '120'
+                - vehicleId: 2
+                  customerId: 43
+                  plateNumber: PPD233
+                  vehicleType: Car
+                  model: Axia Style
+                  brand: Perodua
+                  vehicleYear: 2019
+                  engineCapacity: '998'
+                - vehicleId: 3
+                  customerId: 44
+                  plateNumber: XEN
+                  vehicleType: Car
+                  model: 296 Gtb
+                  brand: Ferrari
+                  vehicleYear: 2025
+                  engineCapacity: '3000'
+                - vehicleId: 34
+                  customerId: 1
+                  plateNumber: JWU 8899
+                  vehicleType: Car
+                  model: Myvi
+                  brand: Perodua
+                  vehicleYear: 2023
+                  engineCapacity: 1500cc
+  /EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles/34:
+    put:
+      summary: Update Vehicle Information
+      responses:
+        '200':
+          description: Update Vehicle Information
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 170
+            Date:
+              schema:
+                type: string
+              example: 'Tue, 15 Dec 2026 18:21:56 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  vehicleId:
+                    type: integer
+                  customerId:
+                    type: integer
+                  plateNumber:
+                    type: string
+                  vehicleType:
+                    type: string
+                  model:
+                    type: string
+                  brand:
+                    type: string
+                  vehicleYear:
+                    type: integer
+                  engineCapacity:
+                    type: string
+                    format: color
+              example:
+                vehicleId: 34
+                customerId: 1
+                plateNumber: JWU 9999
+                vehicleType: Car
+                model: Bezza
+                brand: Perodua
+                vehicleYear: 2023
+                engineCapacity: 1300cc
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                plateNumber:
+                  type: string
+                model:
+                  type: string
+                engineCapacity:
+                  type: string
+                  format: color
+            example:
+              plateNumber: JWU 9999
+              model: Bezza
+              engineCapacity: 1300cc
+    delete:
+      summary: Delete Vehicle Information
+      responses:
+        '200':
+          description: Delete Vehicle Information
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 60
+            Date:
+              schema:
+                type: string
+              example: 'Tue, 15 Dec 2026 18:24:31 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+                  vehicleId:
+                    type: integer
+              example:
+                message: Vehicle deleted successfully
+                vehicleId: 34

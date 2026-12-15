@@ -1,0 +1,5 @@
+$kind: http-request
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles
+method: GET
+examples: .resources/View Vehicle Information.resources/examples
+order: 2000

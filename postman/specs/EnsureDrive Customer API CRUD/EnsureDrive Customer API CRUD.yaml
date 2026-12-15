@@ -1,0 +1,239 @@
+openapi: 3.0.0
+info:
+  title: EnsureDrive Customer API CRUD
+  version: 1.0.0
+  description: ''
+servers:
+  - url: 'http://localhost:8080'
+paths:
+  /EnsureDrive-Renew_Insurance_And_Roadtax/api/customers:
+    post:
+      summary: Create Customer
+      responses:
+        '201':
+          description: Create Customer
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 168
+            Date:
+              schema:
+                type: string
+              example: 'Thu, 10 Dec 2026 04:21:29 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  customerId:
+                    type: integer
+                  name:
+                    type: string
+                  identityCardNum:
+                    type: string
+                    format: utc-millisec
+                  age:
+                    type: integer
+                  email:
+                    type: string
+                    format: email
+                  phoneNum:
+                    type: string
+                    format: utc-millisec
+                  address:
+                    type: string
+              example:
+                customerId: 45
+                name: Aiman Hakim
+                identityCardNum: '020514015523'
+                age: 24
+                email: aiman.test@uitm.edu.my
+                phoneNum: 0123456789
+                address: 'Johor Bahru, Johor'
+    get:
+      summary: Read All Customer
+      responses:
+        '200':
+          description: Read All Customer
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 1431
+            Date:
+              schema:
+                type: string
+              example: 'Thu, 10 Dec 2026 04:37:06 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    customerId:
+                      type: integer
+                    name:
+                      type: string
+                    identityCardNum:
+                      type: string
+                    age:
+                      type: integer
+                    email:
+                      type: string
+                      format: email
+                    phoneNum:
+                      type: string
+                    address:
+                      type: string
+              example:
+                - customerId: 1
+                  name: Ahmad Razif bin Zulkifli
+                  identityCardNum: 900101-01-1234
+                  age: 36
+                  email: ahmad.razif@gmail.com
+                  phoneNum: 012-3456789
+                  address: 'No. 12, Jalan Maju 3, Puchong, 47810 Selangor'
+                - customerId: 21
+                  name: Muhammad Redzuan Bin Arif Hafizi
+                  identityCardNum: 030702-08-0879
+                  age: 23
+                  email: muhdredzuan414@gmail.com
+                  phoneNum: 0138226594
+                  address: LOT 2357-1A JALAN MERLIMAU FELCRA LEMBAH KESANG 77300
+                - customerId: 41
+                  name: Ahmad Albab Bin Kasim
+                  identityCardNum: 050519-02-0303
+                  age: 21
+                  email: albabKasim@gmail.com
+                  phoneNum: 012-11311221
+                  address: LOT 2357-1D JALAN MERLIMAU FELCRA LEMBAH KESANG 77300
+                - customerId: 42
+                  name: Aiman
+                  identityCardNum: 038493-94-8394
+                  age: 23
+                  email: aiman030607@gmail.com
+                  phoneNum: 019-4762891
+                  address: Pokok sena
+                - customerId: 43
+                  name: Ahmad Badawi bin Ali
+                  identityCardNum: 010203-07-0105
+                  age: 25
+                  email: zaiemhaha1@gmail.com
+                  phoneNum: 016-5783356
+                  address: '18, Jalan BPJ 3, Bandar Puteri Jaya, Sungai Petani 08000, Kedah'
+                - customerId: 44
+                  name: Muhammad Arif Hakimi Bin Hakamil
+                  identityCardNum: 030216-43-5021
+                  age: 23
+                  email: arifplutonium@gmail.com
+                  phoneNum: 014-2571843
+                  address: 'No.9 Jalan Pisang Tebrau ,bayan angkasa plutonium'
+                - customerId: 45
+                  name: Aiman Hakim
+                  identityCardNum: '020514015523'
+                  age: 24
+                  email: aiman.test@uitm.edu.my
+                  phoneNum: 0123456789
+                  address: 'Johor Bahru, Johor'
+  /EnsureDrive-Renew_Insurance_And_Roadtax/api/customers/45:
+    put:
+      summary: Update Customer
+      responses:
+        '200':
+          description: Update Customer
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 174
+            Date:
+              schema:
+                type: string
+              example: 'Thu, 10 Dec 2026 04:39:37 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  customerId:
+                    type: integer
+                  name:
+                    type: string
+                  identityCardNum:
+                    type: string
+                    format: utc-millisec
+                  age:
+                    type: integer
+                  email:
+                    type: string
+                    format: email
+                  phoneNum:
+                    type: string
+                    format: utc-millisec
+                  address:
+                    type: string
+              example:
+                customerId: 45
+                name: Aiman Hakim Bin Roslan
+                identityCardNum: '020514015523'
+                age: 24
+                email: aiman.test@uitm.edu.my
+                phoneNum: 0198887777
+                address: 'Skudai, Johor'
+    get:
+      summary: Delete Customer
+      responses:
+        '200':
+          description: Delete Customer
+          headers:
+            Content-Length:
+              schema:
+                type: integer
+              example: 49
+            Date:
+              schema:
+                type: string
+              example: 'Thu, 10 Dec 2026 04:56:00 GMT'
+            Keep-Alive:
+              schema:
+                type: string
+              example: timeout=20
+            Connection:
+              schema:
+                type: string
+              example: keep-alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  message:
+                    type: string
+              example:
+                message: Customer ID 45 deleted successfully

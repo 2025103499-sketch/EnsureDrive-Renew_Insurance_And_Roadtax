@@ -1,0 +1,46 @@
+$kind: http-example
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles
+  method: POST
+  body:
+    type: json
+    content: "{\r
+
+      \  \"customerId\": 1,\r
+
+      \  \"plateNumber\": \"JWU 8899\",\r
+
+      \  \"vehicleType\": \"Car\",\r
+
+      \  \"model\": \"Myvi\",\r
+
+      \  \"brand\": \"Perodua\",\r
+
+      \  \"vehicleYear\": 2023,\r
+
+      \  \"engineCapacity\": \"1500cc\"\r
+
+      }"
+response:
+  statusCode: 201
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "169"
+    Date: Tue, 15 Dec 2026 18:16:13 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      {
+        "vehicleId": 34,
+        "customerId": 1,
+        "plateNumber": "JWU 8899",
+        "vehicleType": "Car",
+        "model": "Myvi",
+        "brand": "Perodua",
+        "vehicleYear": 2023,
+        "engineCapacity": "1500cc"
+      }
+order: 1000

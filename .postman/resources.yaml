@@ -4,7 +4,9 @@ workspace:
 
 localResources:
   specs:
-    - ../postman/specs/EnsureDrive Customer API/EnsureDrive Customer API.yaml
+    - ../postman/specs/EnsureDrive Customer API CRUD/EnsureDrive Customer API CRUD.yaml
+    - ../postman/specs/EnsureDrive Vehicle Information/EnsureDrive Vehicle Information.yaml
 resourceNameMappings:
   specs:
-    - ../postman/specs/EnsureDrive Customer API/EnsureDrive Customer API.yaml: EnsureDrive Customer API
+    - ../postman/specs/EnsureDrive Customer API CRUD/EnsureDrive Customer API CRUD.yaml: EnsureDrive Customer API CRUD
+    - ../postman/specs/EnsureDrive Vehicle Information/EnsureDrive Vehicle Information.yaml: EnsureDrive Vehicle Information

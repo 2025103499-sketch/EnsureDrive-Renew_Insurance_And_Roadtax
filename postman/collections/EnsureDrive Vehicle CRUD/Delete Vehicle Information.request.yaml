@@ -1,0 +1,5 @@
+$kind: http-request
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/vehicles/34
+method: DELETE
+examples: .resources/Delete Vehicle Information.resources/examples
+order: 4000
