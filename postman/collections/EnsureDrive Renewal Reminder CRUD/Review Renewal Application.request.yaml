@@ -1,0 +1,6 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/renewals
+method: GET
+examples: .resources/Review Renewal Application.resources/examples
+order: 2000

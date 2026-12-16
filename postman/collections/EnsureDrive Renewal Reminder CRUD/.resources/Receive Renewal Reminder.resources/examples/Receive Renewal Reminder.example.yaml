@@ -1,0 +1,58 @@
+$kind: http-example
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/renewals/reminders
+  method: GET
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "997"
+    Date: Wed, 16 Dec 2026 00:56:44 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      [
+        {
+          "insuranceId": 2,
+          "customerId": 43,
+          "customerName": "Ahmad Badawi bin Ali",
+          "vehicleId": 2,
+          "plateNumber": "PPD233",
+          "vehicle": "Perodua Axia Style",
+          "policyNum": "POL-PPD233-2026",
+          "expiryDate": "2027-01-09",
+          "daysRemaining": 24,
+          "reminderStatus": "Expiring Soon",
+          "reminderMessage": "Reminder: Insurance & Roadtax will expire in 24 days."
+        },
+        {
+          "insuranceId": 1,
+          "customerId": 21,
+          "customerName": "Muhammad Redzuan Bin Arif Hafizi",
+          "vehicleId": 1,
+          "plateNumber": "AKT6970",
+          "vehicle": "Yamaha LC135",
+          "policyNum": "POL-AKT6970-2026",
+          "expiryDate": "2027-08-28",
+          "daysRemaining": 255,
+          "reminderStatus": "Upcoming",
+          "reminderMessage": "Policy valid for another 255 days."
+        },
+        {
+          "insuranceId": 3,
+          "customerId": 44,
+          "customerName": "Muhammad Arif Hakimi Bin Hakamil",
+          "vehicleId": 3,
+          "plateNumber": "XEN",
+          "vehicle": "Ferrari 296 Gtb",
+          "policyNum": "POL-XEN-2026",
+          "expiryDate": "2027-12-02",
+          "daysRemaining": 351,
+          "reminderStatus": "Upcoming",
+          "reminderMessage": "Policy valid for another 351 days."
+        }
+      ]
+order: 1000

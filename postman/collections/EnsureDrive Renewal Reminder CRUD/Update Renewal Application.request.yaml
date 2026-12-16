@@ -1,0 +1,15 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/renewals/1
+method: PUT
+body:
+  type: json
+  content: "{\r
+
+    \  \"renewalType\": \"INSURANCE\",\r
+
+    \  \"status\": \"Approved\"\r
+
+    }"
+examples: .resources/Update Renewal Application.resources/examples
+order: 3000

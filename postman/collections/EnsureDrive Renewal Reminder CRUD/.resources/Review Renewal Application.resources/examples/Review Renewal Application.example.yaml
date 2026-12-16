@@ -1,0 +1,51 @@
+$kind: http-example
+request:
+  url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/renewals
+  method: GET
+response:
+  statusCode: 200
+  statusText: ""
+  headers:
+    Content-Type: application/json;charset=UTF-8
+    Content-Length: "702"
+    Date: Wed, 16 Dec 2026 00:59:00 GMT
+    Keep-Alive: timeout=20
+    Connection: keep-alive
+  body:
+    type: json
+    content: |-
+      [
+        {
+          "renewalId": 2,
+          "customerId": 44,
+          "vehicleId": 3,
+          "insuranceId": 3,
+          "previousRenewalId": null,
+          "renewalDate": "2026-12-02",
+          "renewalType": "INSURANCE",
+          "status": "Renewal Completed",
+          "plateNumber": "XEN",
+          "brand": "Ferrari",
+          "model": "296 Gtb",
+          "insuranceType": "Takaful Malaysia",
+          "coverageType": "First Party (Comprehensive)",
+          "pricePerYear": 715.61
+        },
+        {
+          "renewalId": 1,
+          "customerId": 21,
+          "vehicleId": 1,
+          "insuranceId": 1,
+          "previousRenewalId": null,
+          "renewalDate": "2026-12-01",
+          "renewalType": "INSURANCE",
+          "status": "Renewal Completed",
+          "plateNumber": "AKT6970",
+          "brand": "Yamaha",
+          "model": "LC135",
+          "insuranceType": "Allianz",
+          "coverageType": "First Party (Comprehensive)",
+          "pricePerYear": 344.07
+        }
+      ]
+order: 1000

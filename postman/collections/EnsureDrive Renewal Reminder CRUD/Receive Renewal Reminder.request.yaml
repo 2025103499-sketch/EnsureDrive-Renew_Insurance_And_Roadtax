@@ -1,0 +1,6 @@
+$kind: http-request
+description: ""
+url: http://localhost:8080/EnsureDrive-Renew_Insurance_And_Roadtax/api/renewals/reminders
+method: GET
+examples: .resources/Receive Renewal Reminder.resources/examples
+order: 1000
