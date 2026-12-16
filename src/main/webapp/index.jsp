@@ -73,6 +73,7 @@
                 <a href="#services" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Services</a>
                 <a href="#process" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">How It Works</a>
                 <a href="#contact" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Contact Us</a>
+				<a href="${pageContext.request.contextPath}/api-console.jsp" class="text-sm font-bold text-[#2878C7] hover:text-[#202124] transition-colors">Web API</a>
             </nav>
 
             <!-- Desktop CTA Buttons -->
@@ -106,6 +107,7 @@
             <a href="#services" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">Services</a>
             <a href="#process" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">How It Works</a>
             <a href="#contact" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">Contact Us</a>
+<a href="${pageContext.request.contextPath}/api-console.jsp" onclick="closeMobileMenu()" class="block text-sm font-bold text-[#2878C7] py-1">Web API</a>
             <div class="pt-3 border-t border-[rgba(32,33,36,0.08)] space-y-2">
                 <a href="${pageContext.request.contextPath}/login.jsp?tab=customer"
                    class="block text-center w-full py-2.5 bg-[#ECEDEF] text-[#333333] font-semibold rounded-xl text-sm">
@@ -460,7 +462,8 @@
                         <a href="#about" class="block text-sm text-white/60 hover:text-white transition-colors">About Us</a>
                         <a href="#services" class="block text-sm text-white/60 hover:text-white transition-colors">Services</a>
                         <a href="#process" class="block text-sm text-white/60 hover:text-white transition-colors">How It Works</a>
-                        <a href="#contact" class="block text-sm text-white/60 hover:text-white transition-colors">Contact Us</a>
+                       <a href="#contact" class="block text-sm text-white/60 hover:text-white transition-colors">Contact Us</a>
+<a href="${pageContext.request.contextPath}/api-console.jsp" class="block text-sm text-[#F5D001] hover:text-white transition-colors font-semibold">Web API Console</a>
                     </div>
                 </div>
 
