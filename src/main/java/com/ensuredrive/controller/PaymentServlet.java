@@ -81,6 +81,16 @@ public class PaymentServlet extends HttpServlet {
         return String.format(Locale.US, "%s-REN-%03d-%s", prefix, renewalId, token);
     }
 
+    private String sanitizeErrorMessage(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return "Unknown database error.";
+        String cleaned = raw.replaceAll("[\\r\\n\\t]+", " ").trim();
+        String low = cleaned.toLowerCase(Locale.US);
+        if (low.contains("password") || low.contains("jdbc:") || low.contains("postgres://")) {
+            return "Database connection or credential error — please check server logs.";
+        }
+        return (cleaned.length() > 180) ? cleaned.substring(0, 180) + "..." : cleaned;
+    }
+
     private boolean isValidLuhn(String digits) {
         int sum = 0;
         boolean alternate = false;
@@ -101,6 +111,15 @@ public class PaymentServlet extends HttpServlet {
         String cardNumber = request.getParameter("cardNumber");
         String cardExpiry = request.getParameter("cardExpiry");
         String cardCvv    = request.getParameter("cardCvv");
+
+        // Mod DEMO: jika semua medan kad kosong, terus guna kad ujian 1-klik
+        if (isDemoMode
+                && (cardName == null || cardName.trim().isEmpty())
+                && (cardNumber == null || cardNumber.trim().isEmpty())
+                && (cardExpiry == null || cardExpiry.trim().isEmpty())
+                && (cardCvv == null || cardCvv.trim().isEmpty())) {
+            return formatMethodWithMode("Debit / Credit Card (**** 4242)", true);
+        }
 
         if (cardName == null || cardName.trim().length() < 2) {
             return "ERR:Please enter the cardholder name.";
@@ -134,7 +153,7 @@ public class PaymentServlet extends HttpServlet {
             return "ERR:Please enter a valid 3 or 4 digit CVV.";
         }
 
-        // Hanya 4 digit terakhir disimpan untuk label paparan resit (nombor kad & CVV TIDAK disimpan/log)
+        // Hanya 4 digit terakhir disimpan untuk label paparan resit
         String last4 = digits.substring(digits.length() - 4);
         return formatMethodWithMode("Debit / Credit Card (**** " + last4 + ")", isDemoMode);
     }
@@ -207,7 +226,6 @@ public class PaymentServlet extends HttpServlet {
                     .setScale(2, RoundingMode.HALF_UP)
                     .doubleValue();
 
-            // Validasi kaedah pembayaran berdasarkan allowlist
             String methodKey = (rawMethod == null) ? "" : rawMethod.trim().toLowerCase(Locale.US);
             String formattedMethod;
 
@@ -239,7 +257,6 @@ public class PaymentServlet extends HttpServlet {
                 return;
             }
 
-            // Ujian kes bayaran gagal semasa mod DEMO (tiada caj/rekod direkodkan)
             if (isDemoMode) {
                 String simulateOutcome = request.getParameter("simulateOutcome");
                 if ("failed".equalsIgnoreCase(simulateOutcome)) {
@@ -271,7 +288,6 @@ public class PaymentServlet extends HttpServlet {
             String planText = (targetRenewal.getCoverageType() != null && !targetRenewal.getCoverageType().trim().isEmpty())
                     ? targetRenewal.getCoverageType().trim() : "Standard Plan";
 
-            // Hantar e-mel resit & alert admin (dilangkau secara senyap jika SMTP belum dikonfigurasi)
             try {
                 String baseUrl = EmailService.getBaseUrl(request);
                 if (!custEmail.isEmpty()) {
@@ -286,7 +302,6 @@ public class PaymentServlet extends HttpServlet {
                 System.err.println("[PaymentServlet] Failed to queue payment emails: " + emailEx.getMessage());
             }
 
-            // Simpan resit sementara dalam session untuk paparan PRG redirect (selamat bila tekan Refresh)
             Map<String, Object> receiptData = new HashMap<>();
             receiptData.put("renewalId", Integer.valueOf(renewalId));
             receiptData.put("customerId", Integer.valueOf(customer.getCustomerId()));
@@ -303,9 +318,41 @@ public class PaymentServlet extends HttpServlet {
             response.sendRedirect(ctx + "/customer/payment.jsp?paid=1&renewalId=" + renewalId);
 
         } catch (SQLException e) {
+            String errRef = "PAY-" + UUID.randomUUID().toString().replace("-", "")
+                    .substring(0, 6).toUpperCase(Locale.US);
+            String sqlState = (e.getSQLState() != null && !e.getSQLState().trim().isEmpty())
+                    ? e.getSQLState().trim() : "SQL";
+            String safeMsg = sanitizeErrorMessage(e.getMessage());
+
+            System.err.println("[PaymentServlet] " + errRef
+                    + " renewalId=" + renewalId
+                    + " customerId=" + customer.getCustomerId()
+                    + " mode=" + paymentMode
+                    + " sqlState=" + sqlState
+                    + " msg=" + safeMsg);
             e.printStackTrace();
-            redirectWithError(response, session, ctx, renewalId,
-                    "A system error occurred while processing your payment. Please try again later.");
+
+            String userMsg = isDemoMode
+                    ? "Payment error [" + errRef + " | " + sqlState + "]: " + safeMsg
+                    : "A system error occurred while processing your payment (Ref: " + errRef + "). Please try again later.";
+            redirectWithError(response, session, ctx, renewalId, userMsg);
+
+        } catch (RuntimeException e) {
+            String errRef = "PAY-" + UUID.randomUUID().toString().replace("-", "")
+                    .substring(0, 6).toUpperCase(Locale.US);
+            String safeMsg = sanitizeErrorMessage(e.getMessage());
+
+            System.err.println("[PaymentServlet] " + errRef
+                    + " renewalId=" + renewalId
+                    + " customerId=" + customer.getCustomerId()
+                    + " runtime=" + e.getClass().getSimpleName()
+                    + " msg=" + safeMsg);
+            e.printStackTrace();
+
+            String userMsg = isDemoMode
+                    ? "Payment error [" + errRef + " | " + e.getClass().getSimpleName() + "]: " + safeMsg
+                    : "A system error occurred while processing your payment (Ref: " + errRef + "). Please try again later.";
+            redirectWithError(response, session, ctx, renewalId, userMsg);
         }
     }
 }

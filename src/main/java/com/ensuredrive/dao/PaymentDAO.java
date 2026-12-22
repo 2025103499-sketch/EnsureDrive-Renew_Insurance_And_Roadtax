@@ -17,6 +17,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -32,6 +33,22 @@ public class PaymentDAO {
     private static final ZoneId MYT_ZONE = ZoneId.of("Asia/Kuala_Lumpur");
     private static volatile boolean schemaChecked = false;
     private static final Object SCHEMA_LOCK = new Object();
+
+    private static class ColumnMeta {
+        final String dataType;
+        final Integer maxLength;
+        final boolean nullable;
+        final boolean hasDefault;
+        final boolean isIdentity;
+
+        ColumnMeta(String dataType, Integer maxLength, boolean nullable, boolean hasDefault, boolean isIdentity) {
+            this.dataType = (dataType != null) ? dataType.toLowerCase(Locale.US) : "";
+            this.maxLength = maxLength;
+            this.nullable = nullable;
+            this.hasDefault = hasDefault;
+            this.isIdentity = isIdentity;
+        }
+    }
 
     private Date todayMyt() {
         return Date.valueOf(LocalDate.now(MYT_ZONE));
@@ -64,12 +81,35 @@ public class PaymentDAO {
         return null;
     }
 
-    private Object currentPaymentDateValue(Map<String, String> colTypes, String colName) {
-        String type = colTypes.getOrDefault(colName, "");
-        if (type.contains("timestamp")) {
+    private boolean isTextType(ColumnMeta meta) {
+        return meta != null && (meta.dataType.contains("char") || meta.dataType.contains("text"));
+    }
+
+    private boolean isFloatType(ColumnMeta meta) {
+        return meta != null && (meta.dataType.contains("double") || meta.dataType.contains("real") || meta.dataType.contains("float"));
+    }
+
+    private Object paymentDateValueForMeta(ColumnMeta meta) {
+        if (meta == null) {
+            return todayMyt();
+        }
+        if (meta.dataType.contains("timestamp")) {
             return Timestamp.from(ZonedDateTime.now(MYT_ZONE).toInstant());
         }
+        if (isTextType(meta)) {
+            return fitToColumn(LocalDate.now(MYT_ZONE).toString(), meta, "2026-01-01");
+        }
         return todayMyt();
+    }
+
+    private Object amountValueForMeta(BigDecimal amount, ColumnMeta meta) {
+        if (isTextType(meta)) {
+            return fitToColumn(amount.toPlainString(), meta, "0.00");
+        }
+        if (isFloatType(meta)) {
+            return Double.valueOf(amount.doubleValue());
+        }
+        return amount;
     }
 
     private BigDecimal roundMoney(double val) {
@@ -81,6 +121,39 @@ public class PaymentDAO {
         String clean = val.replaceAll("[\\x00-\\x1F\\x7F]+", " ").trim();
         if (clean.isEmpty()) return fallback;
         return (clean.length() > maxLen) ? clean.substring(0, maxLen).trim() : clean;
+    }
+
+    private String fitToColumn(String val, ColumnMeta meta, String fallback) {
+        String clean = sanitizeSingleLine(val, 200, fallback);
+        if (meta != null && meta.maxLength != null && meta.maxLength > 0 && clean.length() > meta.maxLength) {
+            clean = clean.substring(0, meta.maxLength).trim();
+            if (clean.isEmpty() && fallback != null && !fallback.isEmpty()) {
+                clean = (fallback.length() > meta.maxLength) ? fallback.substring(0, meta.maxLength) : fallback;
+            }
+        }
+        return clean;
+    }
+
+    // Ringkaskan label kaedah bayaran jika lajur PAYMENT_METHOD lebih pendek (contoh: VARCHAR(30))
+    private String formatMethodForColumn(String method, ColumnMeta meta) {
+        String clean = sanitizeSingleLine(method, 200, "Online Payment");
+        if (meta == null || meta.maxLength == null || meta.maxLength <= 0 || clean.length() <= meta.maxLength) {
+            return clean;
+        }
+        int maxLen = meta.maxLength;
+        String shortened = clean
+                .replace("Online Banking (FPX) - ", "FPX - ")
+                .replace("Debit / Credit Card (", "Card (")
+                .replace(" (BNPL - 3x)", "")
+                .replace(" (BNPL)", "");
+        if (shortened.length() <= maxLen) {
+            return shortened;
+        }
+        String withoutDemo = shortened.replace(" [Demo]", "").trim();
+        if (withoutDemo.length() <= maxLen) {
+            return withoutDemo;
+        }
+        return withoutDemo.substring(0, maxLen).trim();
     }
 
     private String truncateText(String val, int maxLen) {
@@ -119,6 +192,8 @@ public class PaymentDAO {
                 ps.setObject(i + 1, null);
             } else if (p instanceof Integer) {
                 ps.setInt(i + 1, (Integer) p);
+            } else if (p instanceof Long) {
+                ps.setLong(i + 1, (Long) p);
             } else if (p instanceof BigDecimal) {
                 ps.setBigDecimal(i + 1, (BigDecimal) p);
             } else if (p instanceof Double) {
@@ -135,17 +210,47 @@ public class PaymentDAO {
         }
     }
 
-    private Map<String, String> getColumnTypes(Connection conn, String tableName) {
-        Map<String, String> cols = new HashMap<>();
-        String sql = "SELECT column_name, data_type FROM information_schema.columns " +
-                     "WHERE table_schema = current_schema() AND LOWER(table_name) = LOWER(?)";
-        try (PreparedStatement ps = conn.prepareStatement(sql)) {
+    private Map<String, ColumnMeta> getColumnMeta(Connection conn, String tableName) {
+        Map<String, ColumnMeta> cols = new HashMap<>();
+        String sqlWithIdentity =
+                "SELECT column_name, data_type, character_maximum_length, is_nullable, column_default, is_identity " +
+                "FROM information_schema.columns " +
+                "WHERE table_schema = current_schema() AND LOWER(table_name) = LOWER(?)";
+        try (PreparedStatement ps = conn.prepareStatement(sqlWithIdentity)) {
             ps.setString(1, tableName);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {
+                    String colName = rs.getString(1).toUpperCase(Locale.US);
                     String type = rs.getString(2);
-                    cols.put(rs.getString(1).toUpperCase(Locale.US),
-                             type != null ? type.toLowerCase(Locale.US) : "");
+                    int maxLenVal = rs.getInt(3);
+                    Integer maxLen = rs.wasNull() ? null : Integer.valueOf(maxLenVal);
+                    boolean nullable = "YES".equalsIgnoreCase(rs.getString(4));
+                    boolean hasDefault = rs.getString(5) != null && !rs.getString(5).trim().isEmpty();
+                    boolean isIdentity = "YES".equalsIgnoreCase(rs.getString(6));
+                    cols.put(colName, new ColumnMeta(type, maxLen, nullable, hasDefault, isIdentity));
+                }
+            }
+            return cols;
+        } catch (SQLException e) {
+            System.err.println("[PaymentDAO] Identity metadata query failed for " + tableName + ": " + e.getMessage());
+        }
+
+        // Fallback tanpa lajur is_identity jika versi DB lebih lama
+        String sqlFallback =
+                "SELECT column_name, data_type, character_maximum_length, is_nullable, column_default " +
+                "FROM information_schema.columns " +
+                "WHERE table_schema = current_schema() AND LOWER(table_name) = LOWER(?)";
+        try (PreparedStatement ps = conn.prepareStatement(sqlFallback)) {
+            ps.setString(1, tableName);
+            try (ResultSet rs = ps.executeQuery()) {
+                while (rs.next()) {
+                    String colName = rs.getString(1).toUpperCase(Locale.US);
+                    String type = rs.getString(2);
+                    int maxLenVal = rs.getInt(3);
+                    Integer maxLen = rs.wasNull() ? null : Integer.valueOf(maxLenVal);
+                    boolean nullable = "YES".equalsIgnoreCase(rs.getString(4));
+                    boolean hasDefault = rs.getString(5) != null && !rs.getString(5).trim().isEmpty();
+                    cols.put(colName, new ColumnMeta(type, maxLen, nullable, hasDefault, false));
                 }
             }
         } catch (SQLException e) {
@@ -155,7 +260,7 @@ public class PaymentDAO {
     }
 
     private Set<String> getTableColumns(Connection conn, String tableName) {
-        return getColumnTypes(conn, tableName).keySet();
+        return getColumnMeta(conn, tableName).keySet();
     }
 
     // Dijalankan sekali sahaja dalam mod autoCommit=true supaya DDL tidak merosakkan transaksi PostgreSQL
@@ -193,14 +298,37 @@ public class PaymentDAO {
         }
     }
 
-    private void insertOrUpdatePaymentRecord(Connection conn, int renewalId, int customerId,
+    private long nextPaymentId(Connection conn) throws SQLException {
+        try (PreparedStatement ps = conn.prepareStatement("SELECT COALESCE(MAX(PAYMENT_ID), 0) + 1 FROM PAYMENT");
+             ResultSet rs = ps.executeQuery()) {
+            if (rs.next()) {
+                return rs.getLong(1);
+            }
+        }
+        return 1L;
+    }
+
+    private BigDecimal resolveAuthoritativeAmount(boolean hasPriceCol, double dbPrice, double submittedAmount) {
+        if (hasPriceCol) {
+            if (!Double.isFinite(dbPrice) || dbPrice <= 0.0) {
+                return BigDecimal.ZERO;
+            }
+            return roundMoney(dbPrice);
+        }
+        if (Double.isFinite(submittedAmount) && submittedAmount > 0.0) {
+            return roundMoney(submittedAmount);
+        }
+        return BigDecimal.ZERO;
+    }
+
+    private void insertOrUpdatePaymentRecord(Connection conn, Map<String, ColumnMeta> metaMap,
+                                             int renewalId, int customerId, int vehicleId,
                                              BigDecimal amount, String paymentMethod,
                                              String paymentRef, String paymentStatus) throws SQLException {
-        Map<String, String> colTypes = getColumnTypes(conn, "PAYMENT");
-        Set<String> cols = colTypes.keySet();
+        Set<String> cols = metaMap.keySet();
 
         boolean exists = false;
-        Integer latestPaymentId = null;
+        Long latestPaymentId = null;
         String latestStatus = null;
 
         if (cols.contains("RENEWAL_ID")) {
@@ -214,7 +342,10 @@ public class PaymentDAO {
                     try (ResultSet rs = psCheck.executeQuery()) {
                         if (rs.next()) {
                             exists = true;
-                            latestPaymentId = rs.getInt("PAYMENT_ID");
+                            Object rawPid = rs.getObject("PAYMENT_ID");
+                            if (rawPid instanceof Number) {
+                                latestPaymentId = Long.valueOf(((Number) rawPid).longValue());
+                            }
                             latestStatus = rs.getString("P_STAT");
                         }
                     }
@@ -232,60 +363,85 @@ public class PaymentDAO {
             }
         }
 
-        // Kekalkan sejarah jika baris terakhir adalah Failed/Cancelled/Rejected/Refunded/Void
         boolean tryInsert = !exists || (latestPaymentId != null && isFailedOrVoidStatus(latestStatus));
 
+        ColumnMeta idMeta = metaMap.get("PAYMENT_ID");
+        boolean needsManualId = idMeta != null
+                && !idMeta.nullable
+                && !idMeta.hasDefault
+                && !idMeta.isIdentity;
+
+        ColumnMeta stMeta = metaMap.containsKey("STATUS") ? metaMap.get("STATUS") : metaMap.get("PAYMENT_STATUS");
         String[] statusCandidates = "Completed".equalsIgnoreCase(paymentStatus)
-                ? new String[]{"Completed", "COMPLETED", "Paid", "PAID"}
+                ? new String[]{"Completed", "COMPLETED", "Paid", "PAID", "Success", "SUCCESS", "Approved", "APPROVED"}
                 : new String[]{paymentStatus};
 
-        SQLException lastCheckError = null;
+        SQLException lastCompatError = null;
+        boolean manualId = needsManualId;
+
         for (String statusVal : statusCandidates) {
+            if (stMeta != null && stMeta.maxLength != null && stMeta.maxLength > 0 && statusVal.length() > stMeta.maxLength) {
+                continue;
+            }
             boolean doUpdate = !tryInsert;
-            Savepoint sp = conn.setSavepoint();
-            try {
-                executePaymentWrite(conn, colTypes, cols, doUpdate, latestPaymentId,
-                        renewalId, customerId, amount, paymentMethod, paymentRef, statusVal);
-                conn.releaseSavepoint(sp);
-                return;
-            } catch (SQLException ex) {
-                try { conn.rollback(sp); } catch (SQLException ignored) {}
+            boolean triedManualIdRetry = manualId;
 
-                // Jika jadual ada kekangan UNIQUE(RENEWAL_ID), tukar kepada UPDATE baris sedia ada
-                if ("23505".equals(ex.getSQLState()) && !doUpdate && exists) {
-                    Savepoint spFallback = conn.setSavepoint();
-                    try {
-                        executePaymentWrite(conn, colTypes, cols, true, latestPaymentId,
-                                renewalId, customerId, amount, paymentMethod, paymentRef, statusVal);
-                        conn.releaseSavepoint(spFallback);
-                        return;
-                    } catch (SQLException exUpd) {
-                        try { conn.rollback(spFallback); } catch (SQLException ignored) {}
-                        if ("23514".equals(exUpd.getSQLState())) {
-                            lastCheckError = exUpd;
-                            continue;
-                        }
-                        throw exUpd;
+            while (true) {
+                Savepoint sp = conn.setSavepoint();
+                try {
+                    executePaymentWrite(conn, metaMap, doUpdate, latestPaymentId, manualId,
+                            renewalId, customerId, vehicleId, amount, paymentMethod, paymentRef, statusVal);
+                    conn.releaseSavepoint(sp);
+                    return;
+                } catch (SQLException ex) {
+                    try { conn.rollback(sp); } catch (SQLException ignored) {}
+                    String state = ex.getSQLState();
+                    String msgLow = ex.getMessage() != null ? ex.getMessage().toLowerCase(Locale.US) : "";
+
+                    // Jika PAYMENT_ID tiada SERIAL/DEFAULT, jana ID seterusnya secara automatik dan cuba semula sekali
+                    if ("23502".equals(state) && !doUpdate && !triedManualIdRetry
+                            && metaMap.containsKey("PAYMENT_ID") && msgLow.contains("payment_id")) {
+                        manualId = true;
+                        triedManualIdRetry = true;
+                        continue;
                     }
-                }
 
-                if ("23514".equals(ex.getSQLState())) {
-                    lastCheckError = ex;
-                    continue;
+                    // Jika jadual ada kekangan UNIQUE(RENEWAL_ID), tukar kepada UPDATE baris sedia ada
+                    if ("23505".equals(state) && !doUpdate && exists) {
+                        doUpdate = true;
+                        continue;
+                    }
+
+                    if ("23514".equals(state) || "22001".equals(state)) {
+                        lastCompatError = ex;
+                        break;
+                    }
+                    throw ex;
                 }
-                throw ex;
             }
         }
-        if (lastCheckError != null) {
-            throw lastCheckError;
+
+        if (lastCompatError != null) {
+            throw lastCompatError;
         }
+        throw new SQLException("No compatible PAYMENT.STATUS value fits column definition.");
     }
 
-    private void executePaymentWrite(Connection conn, Map<String, String> colTypes, Set<String> cols,
-                                     boolean doUpdate, Integer latestPaymentId,
-                                     int renewalId, int customerId, BigDecimal amount,
-                                     String paymentMethod, String paymentRef,
+    private void addInsertCol(List<String> colNames, List<String> placeholders, List<Object> params,
+                              Set<String> added, String colName, Object value) {
+        colNames.add(colName);
+        placeholders.add("?");
+        params.add(value);
+        added.add(colName.toUpperCase(Locale.US));
+    }
+
+    private void executePaymentWrite(Connection conn, Map<String, ColumnMeta> metaMap,
+                                     boolean doUpdate, Long latestPaymentId, boolean includeManualPaymentId,
+                                     int renewalId, int customerId, int vehicleId,
+                                     BigDecimal amount, String paymentMethod, String paymentRef,
                                      String statusVal) throws SQLException {
+        Set<String> cols = metaMap.keySet();
+
         if (cols.isEmpty()) {
             Date paidDate = todayMyt();
             if (doUpdate) {
@@ -312,58 +468,61 @@ public class PaymentDAO {
             return;
         }
 
+        String methodCol = cols.contains("PAYMENT_METHOD") ? "PAYMENT_METHOD"
+                         : (cols.contains("METHOD") ? "METHOD" : null);
+        String amountCol = cols.contains("AMOUNT") ? "AMOUNT"
+                         : (cols.contains("TOTAL_AMOUNT") ? "TOTAL_AMOUNT" : null);
+        String dateCol   = cols.contains("PAYMENT_DATE") ? "PAYMENT_DATE"
+                         : (cols.contains("PAID_DATE") ? "PAID_DATE" : null);
+        String refCol    = cols.contains("PAYMENT_REF") ? "PAYMENT_REF"
+                         : (cols.contains("REFERENCE_NO") ? "REFERENCE_NO"
+                         : (cols.contains("TRANSACTION_ID") ? "TRANSACTION_ID" : null));
+
+        String safeMethod = (methodCol != null)
+                ? formatMethodForColumn(paymentMethod, metaMap.get(methodCol))
+                : paymentMethod;
+
         if (doUpdate && cols.contains("RENEWAL_ID")) {
             List<String> setClauses = new ArrayList<>();
             List<Object> params = new ArrayList<>();
 
             if (cols.contains("CUSTOMER_ID")) {
+                ColumnMeta cMeta = metaMap.get("CUSTOMER_ID");
                 setClauses.add("CUSTOMER_ID = ?");
-                params.add(customerId);
+                params.add(isTextType(cMeta) ? String.valueOf(customerId) : Integer.valueOf(customerId));
             }
-            if (cols.contains("AMOUNT")) {
-                setClauses.add("AMOUNT = ?");
-                params.add(amount);
-            } else if (cols.contains("TOTAL_AMOUNT")) {
-                setClauses.add("TOTAL_AMOUNT = ?");
-                params.add(amount);
+            if (amountCol != null) {
+                setClauses.add(amountCol + " = ?");
+                params.add(amountValueForMeta(amount, metaMap.get(amountCol)));
             }
-            if (cols.contains("PAYMENT_METHOD")) {
-                setClauses.add("PAYMENT_METHOD = ?");
-                params.add(paymentMethod);
-            } else if (cols.contains("METHOD")) {
-                setClauses.add("METHOD = ?");
-                params.add(paymentMethod);
+            if (methodCol != null) {
+                setClauses.add(methodCol + " = ?");
+                params.add(safeMethod);
             }
-            if (cols.contains("PAYMENT_DATE")) {
-                setClauses.add("PAYMENT_DATE = ?");
-                params.add(currentPaymentDateValue(colTypes, "PAYMENT_DATE"));
-            } else if (cols.contains("PAID_DATE")) {
-                setClauses.add("PAID_DATE = ?");
-                params.add(currentPaymentDateValue(colTypes, "PAID_DATE"));
+            if (dateCol != null) {
+                setClauses.add(dateCol + " = ?");
+                params.add(paymentDateValueForMeta(metaMap.get(dateCol)));
             }
             if (cols.contains("STATUS")) {
                 setClauses.add("STATUS = ?");
-                params.add(statusVal);
+                params.add(fitToColumn(statusVal, metaMap.get("STATUS"), "Paid"));
             }
             if (cols.contains("PAYMENT_STATUS")) {
                 setClauses.add("PAYMENT_STATUS = ?");
-                params.add(statusVal);
+                params.add(fitToColumn(statusVal, metaMap.get("PAYMENT_STATUS"), "Paid"));
             }
-            if (cols.contains("PAYMENT_REF")) {
-                setClauses.add("PAYMENT_REF = ?");
-                params.add(paymentRef);
-            } else if (cols.contains("REFERENCE_NO")) {
-                setClauses.add("REFERENCE_NO = ?");
-                params.add(paymentRef);
-            } else if (cols.contains("TRANSACTION_ID")) {
-                setClauses.add("TRANSACTION_ID = ?");
-                params.add(paymentRef);
+            if (refCol != null) {
+                ColumnMeta rMeta = metaMap.get(refCol);
+                if (rMeta == null || isTextType(rMeta)) {
+                    setClauses.add(refCol + " = ?");
+                    params.add(fitToColumn(paymentRef, rMeta, "DEMO"));
+                }
             }
 
             if (!setClauses.isEmpty()) {
                 boolean byPaymentId = (latestPaymentId != null && cols.contains("PAYMENT_ID"));
                 String whereClause = byPaymentId ? " WHERE PAYMENT_ID = ?" : " WHERE RENEWAL_ID = ?";
-                params.add(byPaymentId ? latestPaymentId : renewalId);
+                params.add(byPaymentId ? latestPaymentId : Integer.valueOf(renewalId));
 
                 String updSql = "UPDATE PAYMENT SET " + String.join(", ", setClauses) + whereClause;
                 try (PreparedStatement ps = conn.prepareStatement(updSql)) {
@@ -377,40 +536,67 @@ public class PaymentDAO {
         List<String> colNames = new ArrayList<>();
         List<String> placeholders = new ArrayList<>();
         List<Object> params = new ArrayList<>();
+        Set<String> added = new HashSet<>();
 
+        if (includeManualPaymentId && cols.contains("PAYMENT_ID")) {
+            ColumnMeta idMeta = metaMap.get("PAYMENT_ID");
+            if (isTextType(idMeta)) {
+                addInsertCol(colNames, placeholders, params, added, "PAYMENT_ID",
+                        fitToColumn(paymentRef, idMeta, "PAY" + System.currentTimeMillis()));
+            } else {
+                addInsertCol(colNames, placeholders, params, added, "PAYMENT_ID",
+                        Long.valueOf(nextPaymentId(conn)));
+            }
+        }
         if (cols.contains("RENEWAL_ID")) {
-            colNames.add("RENEWAL_ID"); placeholders.add("?"); params.add(renewalId);
+            addInsertCol(colNames, placeholders, params, added, "RENEWAL_ID", Integer.valueOf(renewalId));
         }
         if (cols.contains("CUSTOMER_ID")) {
-            colNames.add("CUSTOMER_ID"); placeholders.add("?"); params.add(customerId);
+            ColumnMeta cMeta = metaMap.get("CUSTOMER_ID");
+            addInsertCol(colNames, placeholders, params, added, "CUSTOMER_ID",
+                    isTextType(cMeta) ? String.valueOf(customerId) : Integer.valueOf(customerId));
         }
-        if (cols.contains("AMOUNT")) {
-            colNames.add("AMOUNT"); placeholders.add("?"); params.add(amount);
-        } else if (cols.contains("TOTAL_AMOUNT")) {
-            colNames.add("TOTAL_AMOUNT"); placeholders.add("?"); params.add(amount);
+        if (amountCol != null) {
+            addInsertCol(colNames, placeholders, params, added, amountCol,
+                    amountValueForMeta(amount, metaMap.get(amountCol)));
         }
-        if (cols.contains("PAYMENT_METHOD")) {
-            colNames.add("PAYMENT_METHOD"); placeholders.add("?"); params.add(paymentMethod);
-        } else if (cols.contains("METHOD")) {
-            colNames.add("METHOD"); placeholders.add("?"); params.add(paymentMethod);
+        if (methodCol != null) {
+            addInsertCol(colNames, placeholders, params, added, methodCol, safeMethod);
         }
-        if (cols.contains("PAYMENT_DATE")) {
-            colNames.add("PAYMENT_DATE"); placeholders.add("?"); params.add(currentPaymentDateValue(colTypes, "PAYMENT_DATE"));
-        } else if (cols.contains("PAID_DATE")) {
-            colNames.add("PAID_DATE"); placeholders.add("?"); params.add(currentPaymentDateValue(colTypes, "PAID_DATE"));
+        if (dateCol != null) {
+            addInsertCol(colNames, placeholders, params, added, dateCol,
+                    paymentDateValueForMeta(metaMap.get(dateCol)));
         }
         if (cols.contains("STATUS")) {
-            colNames.add("STATUS"); placeholders.add("?"); params.add(statusVal);
+            addInsertCol(colNames, placeholders, params, added, "STATUS",
+                    fitToColumn(statusVal, metaMap.get("STATUS"), "Paid"));
         }
         if (cols.contains("PAYMENT_STATUS")) {
-            colNames.add("PAYMENT_STATUS"); placeholders.add("?"); params.add(statusVal);
+            addInsertCol(colNames, placeholders, params, added, "PAYMENT_STATUS",
+                    fitToColumn(statusVal, metaMap.get("PAYMENT_STATUS"), "Paid"));
         }
-        if (cols.contains("PAYMENT_REF")) {
-            colNames.add("PAYMENT_REF"); placeholders.add("?"); params.add(paymentRef);
-        } else if (cols.contains("REFERENCE_NO")) {
-            colNames.add("REFERENCE_NO"); placeholders.add("?"); params.add(paymentRef);
-        } else if (cols.contains("TRANSACTION_ID")) {
-            colNames.add("TRANSACTION_ID"); placeholders.add("?"); params.add(paymentRef);
+        if (refCol != null) {
+            ColumnMeta rMeta = metaMap.get(refCol);
+            if (rMeta == null || isTextType(rMeta)) {
+                addInsertCol(colNames, placeholders, params, added, refCol,
+                        fitToColumn(paymentRef, rMeta, "DEMO"));
+            }
+        }
+
+        // Lengkapkan lajur standard NOT NULL tanpa nilai lalai (jika ada)
+        for (Map.Entry<String, ColumnMeta> entry : metaMap.entrySet()) {
+            String colName = entry.getKey();
+            ColumnMeta meta = entry.getValue();
+            if (added.contains(colName) || meta.nullable || meta.hasDefault || meta.isIdentity) {
+                continue;
+            }
+            if ("VEHICLE_ID".equals(colName) && vehicleId > 0) {
+                addInsertCol(colNames, placeholders, params, added, colName, Integer.valueOf(vehicleId));
+            } else if ("CURRENCY".equals(colName) && isTextType(meta)) {
+                addInsertCol(colNames, placeholders, params, added, colName, fitToColumn("MYR", meta, "MYR"));
+            } else if (colName.endsWith("_AT") || colName.endsWith("_DATE") || colName.endsWith("_TIME")) {
+                addInsertCol(colNames, placeholders, params, added, colName, paymentDateValueForMeta(meta));
+            }
         }
 
         if (colNames.isEmpty()) {
@@ -433,10 +619,9 @@ public class PaymentDAO {
         String amountText = String.format(Locale.US, "RM %.2f", amount);
 
         try (Connection notifConn = DBConnection.getConnection()) {
-            // 1. Notifikasi kepada Customer
             if (customerId > 0) {
-                Map<String, String> cTypes = getColumnTypes(notifConn, "NOTIFICATION");
-                Set<String> cols = cTypes.keySet();
+                Map<String, ColumnMeta> cMeta = getColumnMeta(notifConn, "NOTIFICATION");
+                Set<String> cols = cMeta.keySet();
                 if (!cols.isEmpty() && cols.contains("CUSTOMER_ID")) {
                     String title = truncateText("Payment Received (" + formattedId + ")", 150);
                     String message = truncateText(
@@ -447,23 +632,24 @@ public class PaymentDAO {
                     List<String> colNames = new ArrayList<>();
                     List<String> placeholders = new ArrayList<>();
                     List<Object> params = new ArrayList<>();
+                    Set<String> added = new HashSet<>();
 
-                    colNames.add("CUSTOMER_ID"); placeholders.add("?"); params.add(customerId);
-                    if (cols.contains("RENEWAL_ID")) { colNames.add("RENEWAL_ID"); placeholders.add("?"); params.add(renewalId); }
-                    if (cols.contains("VEHICLE_ID") && vehicleId > 0) { colNames.add("VEHICLE_ID"); placeholders.add("?"); params.add(vehicleId); }
-                    if (cols.contains("TITLE")) { colNames.add("TITLE"); placeholders.add("?"); params.add(title); }
-                    if (cols.contains("MESSAGE")) { colNames.add("MESSAGE"); placeholders.add("?"); params.add(message); }
-                    if (cols.contains("NOTIF_TYPE")) { colNames.add("NOTIF_TYPE"); placeholders.add("?"); params.add("payment"); }
-                    else if (cols.contains("NOTIFICATION_TYPE")) { colNames.add("NOTIFICATION_TYPE"); placeholders.add("?"); params.add("payment"); }
+                    addInsertCol(colNames, placeholders, params, added, "CUSTOMER_ID", Integer.valueOf(customerId));
+                    if (cols.contains("RENEWAL_ID")) addInsertCol(colNames, placeholders, params, added, "RENEWAL_ID", Integer.valueOf(renewalId));
+                    if (cols.contains("VEHICLE_ID") && vehicleId > 0) addInsertCol(colNames, placeholders, params, added, "VEHICLE_ID", Integer.valueOf(vehicleId));
+                    if (cols.contains("TITLE")) addInsertCol(colNames, placeholders, params, added, "TITLE", title);
+                    if (cols.contains("MESSAGE")) addInsertCol(colNames, placeholders, params, added, "MESSAGE", message);
+                    if (cols.contains("NOTIF_TYPE")) addInsertCol(colNames, placeholders, params, added, "NOTIF_TYPE", "payment");
+                    else if (cols.contains("NOTIFICATION_TYPE")) addInsertCol(colNames, placeholders, params, added, "NOTIFICATION_TYPE", "payment");
                     if (cols.contains("IS_READ")) {
-                        colNames.add("IS_READ"); placeholders.add("?");
-                        params.add(cTypes.get("IS_READ").contains("bool") ? Boolean.FALSE : Integer.valueOf(0));
+                        boolean isBool = cMeta.get("IS_READ").dataType.contains("bool");
+                        addInsertCol(colNames, placeholders, params, added, "IS_READ", isBool ? Boolean.FALSE : Integer.valueOf(0));
                     }
                     if (cols.contains("IS_REMINDER")) {
-                        colNames.add("IS_REMINDER"); placeholders.add("?");
-                        params.add(cTypes.get("IS_REMINDER").contains("bool") ? Boolean.FALSE : Integer.valueOf(0));
+                        boolean isBool = cMeta.get("IS_REMINDER").dataType.contains("bool");
+                        addInsertCol(colNames, placeholders, params, added, "IS_REMINDER", isBool ? Boolean.FALSE : Integer.valueOf(0));
                     }
-                    if (cols.contains("STATUS")) { colNames.add("STATUS"); placeholders.add("?"); params.add("Unread"); }
+                    if (cols.contains("STATUS")) addInsertCol(colNames, placeholders, params, added, "STATUS", "Unread");
 
                     String sql = "INSERT INTO NOTIFICATION (" + String.join(", ", colNames) + ") VALUES (" +
                                  String.join(", ", placeholders) + ")";
@@ -476,29 +662,29 @@ public class PaymentDAO {
                 }
             }
 
-            // 2. Notifikasi kepada Admin
-            Map<String, String> aTypes = getColumnTypes(notifConn, "ADMIN_NOTIFICATION");
-            Set<String> aCols = aTypes.keySet();
+            Map<String, ColumnMeta> aMeta = getColumnMeta(notifConn, "ADMIN_NOTIFICATION");
+            Set<String> aCols = aMeta.keySet();
             if (!aCols.isEmpty()) {
                 List<String> colNames = new ArrayList<>();
                 List<String> placeholders = new ArrayList<>();
                 List<Object> params = new ArrayList<>();
+                Set<String> added = new HashSet<>();
 
                 String aTitle = truncateText("Customer Completed Payment (" + formattedId + ")", 150);
                 String aMsg = truncateText(
                         "Payment of " + amountText + " via " + method +
                         " (Ref: " + paymentRef + ") received. Ready to upload documents & mark as settled.", 950);
 
-                if (aCols.contains("RENEWAL_ID")) { colNames.add("RENEWAL_ID"); placeholders.add("?"); params.add(renewalId); }
-                if (aCols.contains("TITLE")) { colNames.add("TITLE"); placeholders.add("?"); params.add(aTitle); }
-                if (aCols.contains("MESSAGE")) { colNames.add("MESSAGE"); placeholders.add("?"); params.add(aMsg); }
-                if (aCols.contains("NOTIF_TYPE")) { colNames.add("NOTIF_TYPE"); placeholders.add("?"); params.add("success"); }
-                else if (aCols.contains("NOTIFICATION_TYPE")) { colNames.add("NOTIFICATION_TYPE"); placeholders.add("?"); params.add("success"); }
+                if (aCols.contains("RENEWAL_ID")) addInsertCol(colNames, placeholders, params, added, "RENEWAL_ID", Integer.valueOf(renewalId));
+                if (aCols.contains("TITLE")) addInsertCol(colNames, placeholders, params, added, "TITLE", aTitle);
+                if (aCols.contains("MESSAGE")) addInsertCol(colNames, placeholders, params, added, "MESSAGE", aMsg);
+                if (aCols.contains("NOTIF_TYPE")) addInsertCol(colNames, placeholders, params, added, "NOTIF_TYPE", "success");
+                else if (aCols.contains("NOTIFICATION_TYPE")) addInsertCol(colNames, placeholders, params, added, "NOTIFICATION_TYPE", "success");
                 if (aCols.contains("IS_READ")) {
-                    colNames.add("IS_READ"); placeholders.add("?");
-                    params.add(aTypes.get("IS_READ").contains("bool") ? Boolean.FALSE : Integer.valueOf(0));
+                    boolean isBool = aMeta.get("IS_READ").dataType.contains("bool");
+                    addInsertCol(colNames, placeholders, params, added, "IS_READ", isBool ? Boolean.FALSE : Integer.valueOf(0));
                 }
-                if (aCols.contains("STATUS")) { colNames.add("STATUS"); placeholders.add("?"); params.add("Unread"); }
+                if (aCols.contains("STATUS")) addInsertCol(colNames, placeholders, params, added, "STATUS", "Unread");
 
                 if (!colNames.isEmpty()) {
                     String aSql = "INSERT INTO ADMIN_NOTIFICATION (" + String.join(", ", colNames) + ") VALUES (" +
@@ -590,7 +776,7 @@ public class PaymentDAO {
         return null;
     }
 
-    // 2. Dapatkan rekod bayaran sah terkini bagi satu permohonan (selari dengan tracker.jsp & application-detail.jsp)
+    // 2. Dapatkan rekod bayaran sah terkini bagi satu permohonan
     public Payment getPaymentByRenewalId(int renewalId, int customerId) throws SQLException {
         if (renewalId <= 0 || customerId <= 0) {
             return null;
@@ -655,13 +841,13 @@ public class PaymentDAO {
         return null;
     }
 
-    // 3. Overload asal dikekalkan untuk keserasian penuh dengan PaymentServlet sedia ada
+    // 3. Overload asal dikekalkan untuk keserasian
     public boolean processPayment(int renewalId, int customerId, double amount, String paymentMethod)
             throws SQLException {
         return processPayment(renewalId, customerId, amount, paymentMethod, null);
     }
 
-    // 4. Rekod pembayaran (rujukan resit + kunci baris + pengesahan amaun sebelah pelayan)
+    // 4. Rekod pembayaran dengan adaptasi skema, savepoint fallback & log diagnostik peringkat tepat
     public boolean processPayment(int renewalId, int customerId, double amount,
                                   String paymentMethod, String paymentRef) throws SQLException {
         if (renewalId <= 0 || customerId <= 0) {
@@ -669,7 +855,7 @@ public class PaymentDAO {
         }
 
         String updateRenewalSql =
-                "UPDATE RENEWAL SET STATUS = 'Payment Completed' " +
+                "UPDATE RENEWAL SET STATUS = ? " +
                 "WHERE RENEWAL_ID = ? AND CUSTOMER_ID = ? " +
                 "AND UPPER(TRIM(COALESCE(STATUS, ''))) IN ('PAYMENT REQUIRED', 'APPROVED')";
 
@@ -678,66 +864,118 @@ public class PaymentDAO {
 
         int vehicleId = 0;
         BigDecimal authoritativeAmount = BigDecimal.ZERO;
+        String stage = "CONNECT";
         Connection conn = null;
 
         try {
             conn = DBConnection.getConnection();
             ensurePaymentSchemaOnce(conn);
 
+            // Baca metadata dalam mod autoCommit=true supaya ralat metadata tidak membatalkan transaksi
+            stage = "READ_METADATA";
             Set<String> insCols = getTableColumns(conn, "INSURANCE");
+            Map<String, ColumnMeta> paymentMeta = getColumnMeta(conn, "PAYMENT");
+            Map<String, ColumnMeta> renewalMeta = getColumnMeta(conn, "RENEWAL");
+
             boolean hasPriceCol = insCols.contains("PRICE_PER_YEAR") || insCols.contains("PRICE");
             String priceExpr = insCols.contains("PRICE_PER_YEAR") ? "COALESCE(i.PRICE_PER_YEAR, 0)"
                              : (insCols.contains("PRICE") ? "COALESCE(i.PRICE, 0)" : "0");
-            String checkSql =
+            String checkSqlNoLock =
                     "SELECT r.VEHICLE_ID, " + priceExpr + " AS PAYABLE_AMOUNT " +
                     "FROM RENEWAL r " +
                     "LEFT JOIN INSURANCE i ON r.INSURANCE_ID = i.INSURANCE_ID " +
                     "WHERE r.RENEWAL_ID = ? AND r.CUSTOMER_ID = ? " +
-                    "AND UPPER(TRIM(COALESCE(r.STATUS, ''))) IN ('PAYMENT REQUIRED', 'APPROVED') " +
-                    "FOR UPDATE OF r";
+                    "AND UPPER(TRIM(COALESCE(r.STATUS, ''))) IN ('PAYMENT REQUIRED', 'APPROVED')";
+            String checkSql = checkSqlNoLock + " FOR UPDATE OF r";
 
             conn.setAutoCommit(false);
 
-            try (PreparedStatement psCheck = conn.prepareStatement(checkSql)) {
-                psCheck.setInt(1, renewalId);
-                psCheck.setInt(2, customerId);
-                try (ResultSet rs = psCheck.executeQuery()) {
-                    if (!rs.next()) {
-                        conn.rollback();
-                        return false;
-                    }
-                    int vId = rs.getInt("VEHICLE_ID");
-                    vehicleId = (!rs.wasNull() && vId > 0) ? vId : 0;
-                    double dbPrice = rs.getDouble("PAYABLE_AMOUNT");
-
-                    if (hasPriceCol) {
-                        if (!Double.isFinite(dbPrice) || dbPrice <= 0.0) {
-                            conn.rollback();
-                            return false;
+            stage = "CHECK_RENEWAL";
+            boolean rowFound = false;
+            Savepoint spLock = conn.setSavepoint();
+            try {
+                try (PreparedStatement psCheck = conn.prepareStatement(checkSql)) {
+                    psCheck.setInt(1, renewalId);
+                    psCheck.setInt(2, customerId);
+                    try (ResultSet rs = psCheck.executeQuery()) {
+                        if (rs.next()) {
+                            rowFound = true;
+                            int vId = rs.getInt("VEHICLE_ID");
+                            vehicleId = (!rs.wasNull() && vId > 0) ? vId : 0;
+                            double dbPrice = rs.getDouble("PAYABLE_AMOUNT");
+                            authoritativeAmount = resolveAuthoritativeAmount(hasPriceCol, dbPrice, amount);
                         }
-                        authoritativeAmount = roundMoney(dbPrice);
-                    } else if (Double.isFinite(amount) && amount > 0.0) {
-                        authoritativeAmount = roundMoney(amount);
-                    } else {
-                        conn.rollback();
-                        return false;
                     }
+                }
+                conn.releaseSavepoint(spLock);
+            } catch (SQLException lockEx) {
+                try { conn.rollback(spLock); } catch (SQLException ignored) {}
+                String lockState = lockEx.getSQLState();
+                String lockMsg = lockEx.getMessage() != null ? lockEx.getMessage().toLowerCase(Locale.US) : "";
+                if ("0A000".equals(lockState) || "42601".equals(lockState) || "42501".equals(lockState)
+                        || "55P03".equals(lockState) || lockMsg.contains("for update")) {
+                    System.err.println("[PaymentDAO] FOR UPDATE fallback (sqlState=" + lockState + "): " + lockEx.getMessage());
+                    try (PreparedStatement psFallback = conn.prepareStatement(checkSqlNoLock)) {
+                        psFallback.setInt(1, renewalId);
+                        psFallback.setInt(2, customerId);
+                        try (ResultSet rs = psFallback.executeQuery()) {
+                            if (rs.next()) {
+                                rowFound = true;
+                                int vId = rs.getInt("VEHICLE_ID");
+                                vehicleId = (!rs.wasNull() && vId > 0) ? vId : 0;
+                                double dbPrice = rs.getDouble("PAYABLE_AMOUNT");
+                                authoritativeAmount = resolveAuthoritativeAmount(hasPriceCol, dbPrice, amount);
+                            }
+                        }
+                    }
+                } else {
+                    throw lockEx;
                 }
             }
 
-            if (authoritativeAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            if (!rowFound || authoritativeAmount.compareTo(BigDecimal.ZERO) <= 0) {
                 conn.rollback();
                 return false;
             }
 
-            insertOrUpdatePaymentRecord(conn, renewalId, customerId, authoritativeAmount,
-                    cleanMethod, cleanRef, "Completed");
+            stage = "WRITE_PAYMENT";
+            insertOrUpdatePaymentRecord(conn, paymentMeta, renewalId, customerId, vehicleId,
+                    authoritativeAmount, cleanMethod, cleanRef, "Completed");
 
-            int updatedRows;
-            try (PreparedStatement psRen = conn.prepareStatement(updateRenewalSql)) {
-                psRen.setInt(1, renewalId);
-                psRen.setInt(2, customerId);
-                updatedRows = psRen.executeUpdate();
+            stage = "UPDATE_RENEWAL";
+            String[] renStatusCandidates = {"Payment Completed", "Paid", "PAID", "Completed", "COMPLETED"};
+            ColumnMeta renStatusMeta = renewalMeta.get("STATUS");
+            int updatedRows = 0;
+            SQLException lastRenErr = null;
+            for (String renStatus : renStatusCandidates) {
+                if (renStatusMeta != null && renStatusMeta.maxLength != null && renStatusMeta.maxLength > 0
+                        && renStatus.length() > renStatusMeta.maxLength) {
+                    continue;
+                }
+                Savepoint spRen = conn.setSavepoint();
+                try (PreparedStatement psRen = conn.prepareStatement(updateRenewalSql)) {
+                    psRen.setString(1, renStatus);
+                    psRen.setInt(2, renewalId);
+                    psRen.setInt(3, customerId);
+                    updatedRows = psRen.executeUpdate();
+                    conn.releaseSavepoint(spRen);
+                    if (!"Payment Completed".equals(renStatus)) {
+                        System.err.println("[PaymentDAO] Fallback RENEWAL.STATUS used for REN-"
+                                + renewalId + ": " + renStatus);
+                    }
+                    lastRenErr = null;
+                    break;
+                } catch (SQLException renEx) {
+                    try { conn.rollback(spRen); } catch (SQLException ignored) {}
+                    if ("23514".equals(renEx.getSQLState()) || "22001".equals(renEx.getSQLState())) {
+                        lastRenErr = renEx;
+                        continue;
+                    }
+                    throw renEx;
+                }
+            }
+            if (lastRenErr != null) {
+                throw lastRenErr;
             }
 
             if (updatedRows == 0) {
@@ -745,13 +983,21 @@ public class PaymentDAO {
                 return false;
             }
 
+            stage = "COMMIT";
             conn.commit();
 
         } catch (SQLException ex) {
             if (conn != null) {
                 try { conn.rollback(); } catch (SQLException ignored) {}
             }
-            throw ex;
+            String errMsg = (ex.getMessage() != null) ? ex.getMessage() : "Unknown SQL error";
+            System.err.println("[PaymentDAO] FAILED stage=" + stage
+                    + " renewalId=" + renewalId
+                    + " customerId=" + customerId
+                    + " sqlState=" + ex.getSQLState()
+                    + " errorCode=" + ex.getErrorCode()
+                    + " message=" + errMsg);
+            throw new SQLException("[stage=" + stage + "] " + errMsg, ex.getSQLState(), ex.getErrorCode(), ex);
         } finally {
             if (conn != null) {
                 try { conn.setAutoCommit(true); } catch (SQLException ignored) {}
@@ -759,7 +1005,6 @@ public class PaymentDAO {
             }
         }
 
-        // Hantar notifikasi dalaman selepas commit berjaya
         notifyCustomerAndAdminPaymentSuccess(customerId, renewalId, vehicleId,
                 authoritativeAmount, cleanMethod, cleanRef);
         return true;

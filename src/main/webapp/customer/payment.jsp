@@ -406,7 +406,7 @@
                     <% if (paymentError != null && !paymentError.isEmpty()) { %>
                         <div class="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2 text-left">
                             <i data-lucide="alert-circle" class="w-4 h-4 text-red-500 shrink-0 mt-0.5"></i>
-                            <p class="text-xs text-red-700"><%= escHtml(paymentError) %></p>
+                            <p class="text-xs text-red-700 break-words min-w-0"><%= escHtml(paymentError) %></p>
                         </div>
                     <% } %>
                     <div class="w-16 h-16 bg-[#ECEDEF] rounded-full flex items-center justify-center mx-auto mb-4">
@@ -514,7 +514,7 @@
                                         <div id="cardDetailsBox" class="hidden px-4 pb-4 pt-3 border-t border-[#E5E7EB] space-y-3 bg-[#FAFAFB]">
                                             <% if (isDemoMode) { %>
                                                 <p class="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                                                    Demo tip: Use any test card digits (e.g. <span class="font-mono font-bold">4111 1111 1111 4242</span>). Card numbers and CVV are never stored.
+                                                    Demo mode: Leave all fields blank for 1-click test card (<span class="font-mono font-bold">**** 4242</span>), or enter any test digits. Card numbers and CVV are never stored.
                                                 </p>
                                             <% } %>
                                             <div>
@@ -636,13 +636,13 @@
                                 <% if (paymentError != null && !paymentError.isEmpty()) { %>
                                     <div class="mt-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2">
                                         <i data-lucide="alert-circle" class="w-4 h-4 text-red-500 shrink-0 mt-0.5"></i>
-                                        <p class="text-xs text-red-700"><%= escHtml(paymentError) %></p>
+                                        <p class="text-xs text-red-700 break-words min-w-0"><%= escHtml(paymentError) %></p>
                                     </div>
                                 <% } %>
 
                                 <div id="clientValidationError" class="hidden mt-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2">
                                     <i data-lucide="alert-circle" class="w-4 h-4 text-red-500 shrink-0 mt-0.5"></i>
-                                    <p id="clientValidationText" class="text-xs text-red-700"></p>
+                                    <p id="clientValidationText" class="text-xs text-red-700 break-words min-w-0"></p>
                                 </div>
 
                                 <button type="submit" id="paySubmitBtn"
@@ -671,6 +671,7 @@
             <script>
                 window.PAYMENT_AMOUNT_VALID = <%= amountValid ? "true" : "false" %>;
                 window.CURRENT_MYT_YM = <%= currentYmInt %>;
+                window.IS_DEMO_MODE = <%= isDemoMode ? "true" : "false" %>;
             </script>
         <% } %>
     </main>
@@ -850,33 +851,36 @@
                 const numDigits = rawNum.replace(/[^0-9]/g, '');
                 const exp = (document.getElementById('cardExpiry').value || '').trim();
                 const cvv = (document.getElementById('cardCvv').value || '').trim();
+                const skipEmptyDemoCard = (window.IS_DEMO_MODE === true && name === '' && rawNum === '' && exp === '' && cvv === '');
 
-                if (name.length < 2) {
-                    showClientError('Please enter the cardholder name.', 'cardName');
-                    return false;
-                }
-                if (!/^[0-9\s-]+$/.test(rawNum)) {
-                    showClientError('Card number may only contain digits, spaces, or hyphens.', 'cardNumber');
-                    return false;
-                }
-                if (numDigits.length < 13 || numDigits.length > 19) {
-                    showClientError('Please enter a valid card number (13 to 19 digits).', 'cardNumber');
-                    return false;
-                }
-                if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(exp)) {
-                    showClientError('Please enter card expiry in MM/YY format.', 'cardExpiry');
-                    return false;
-                }
-                const expMonth = parseInt(exp.substring(0, 2), 10);
-                const expYear  = 2000 + parseInt(exp.substring(3, 5), 10);
-                const expYm    = expYear * 100 + expMonth;
-                if (window.CURRENT_MYT_YM && expYm < window.CURRENT_MYT_YM) {
-                    showClientError('The card expiry date has already passed.', 'cardExpiry');
-                    return false;
-                }
-                if (!/^\d{3,4}$/.test(cvv)) {
-                    showClientError('Please enter a valid 3 or 4 digit CVV.', 'cardCvv');
-                    return false;
+                if (!skipEmptyDemoCard) {
+                    if (name.length < 2) {
+                        showClientError('Please enter the cardholder name.', 'cardName');
+                        return false;
+                    }
+                    if (!/^[0-9\s-]+$/.test(rawNum)) {
+                        showClientError('Card number may only contain digits, spaces, or hyphens.', 'cardNumber');
+                        return false;
+                    }
+                    if (numDigits.length < 13 || numDigits.length > 19) {
+                        showClientError('Please enter a valid card number (13 to 19 digits).', 'cardNumber');
+                        return false;
+                    }
+                    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(exp)) {
+                        showClientError('Please enter card expiry in MM/YY format.', 'cardExpiry');
+                        return false;
+                    }
+                    const expMonth = parseInt(exp.substring(0, 2), 10);
+                    const expYear  = 2000 + parseInt(exp.substring(3, 5), 10);
+                    const expYm    = expYear * 100 + expMonth;
+                    if (window.CURRENT_MYT_YM && expYm < window.CURRENT_MYT_YM) {
+                        showClientError('The card expiry date has already passed.', 'cardExpiry');
+                        return false;
+                    }
+                    if (!/^\d{3,4}$/.test(cvv)) {
+                        showClientError('Please enter a valid 3 or 4 digit CVV.', 'cardCvv');
+                        return false;
+                    }
                 }
             }
 
@@ -894,7 +898,7 @@
 
             window.setTimeout(function() {
                 if (form) form.submit();
-            }, 700);
+            }, 150);
             return false;
         }
 
