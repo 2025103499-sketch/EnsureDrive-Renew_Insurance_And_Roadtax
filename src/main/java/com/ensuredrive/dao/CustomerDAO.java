@@ -107,9 +107,14 @@ public class CustomerDAO {
     }
 
     public boolean emailExistsForOther(String email, int customerId) throws SQLException {
+        try (Connection conn = DBConnection.getConnection()) {
+            return emailExistsForOther(conn, email, customerId);
+        }
+    }
+
+    public boolean emailExistsForOther(Connection conn, String email, int customerId) throws SQLException {
         String sql = "SELECT 1 FROM CUSTOMER WHERE LOWER(EMAIL) = LOWER(?) AND CUSTOMER_ID <> ?";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, email.trim());
             ps.setInt(2, customerId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -119,9 +124,14 @@ public class CustomerDAO {
     }
 
     public boolean icExistsForOther(String icNum, int customerId) throws SQLException {
+        try (Connection conn = DBConnection.getConnection()) {
+            return icExistsForOther(conn, icNum, customerId);
+        }
+    }
+
+    public boolean icExistsForOther(Connection conn, String icNum, int customerId) throws SQLException {
         String sql = "SELECT 1 FROM CUSTOMER WHERE UPPER(TRIM(IDENTITY_CARD_NUM)) = UPPER(TRIM(?)) AND CUSTOMER_ID <> ?";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
+        try (PreparedStatement ps = conn.prepareStatement(sql)) {
             ps.setString(1, icNum.trim());
             ps.setInt(2, customerId);
             try (ResultSet rs = ps.executeQuery()) {
@@ -131,22 +141,57 @@ public class CustomerDAO {
     }
 
     public boolean updateCustomer(Customer customer) throws SQLException {
-        String sql = "UPDATE CUSTOMER SET NAME = ?, IDENTITY_CARD_NUM = ?, AGE = ?, EMAIL = ?, PHONE_NUM = ?, ADDRESS = ? " +
-                     "WHERE CUSTOMER_ID = ?";
-        try (Connection conn = DBConnection.getConnection();
-             PreparedStatement ps = conn.prepareStatement(sql)) {
-            ps.setString(1, customer.getName().trim());
-            ps.setString(2, customer.getIdentityCardNum().trim());
-            if (customer.getAge() != null) {
-                ps.setInt(3, customer.getAge());
-            } else {
-                ps.setNull(3, Types.INTEGER);
-            }
-            ps.setString(4, customer.getEmail().trim());
-            ps.setString(5, customer.getPhoneNum().trim());
-            ps.setString(6, customer.getAddress().trim());
-            ps.setInt(7, customer.getCustomerId());
+        try (Connection conn = DBConnection.getConnection()) {
+            return updateCustomer(conn, customer);
+        }
+    }
 
+    public boolean updateCustomer(Connection conn, Customer customer) throws SQLException {
+        return updateCustomerWithProfileImage(conn, customer, false, null, null, false);
+    }
+
+    public boolean updateCustomerWithProfileImage(Connection conn, Customer customer,
+                                                  boolean updateProfileImage, String profileImageName,
+                                                  byte[] profileImageData, boolean hasDataColumn) throws SQLException {
+        StringBuilder sql = new StringBuilder();
+        sql.append("UPDATE CUSTOMER SET NAME = ?, IDENTITY_CARD_NUM = ?, AGE = ?, EMAIL = ?, PHONE_NUM = ?, ADDRESS = ?");
+        if (updateProfileImage) {
+            sql.append(", PROFILE_IMAGE = ?");
+            if (hasDataColumn) {
+                sql.append(", PROFILE_IMAGE_DATA = ?");
+            }
+        }
+        sql.append(" WHERE CUSTOMER_ID = ?");
+
+        try (PreparedStatement ps = conn.prepareStatement(sql.toString())) {
+            int idx = 1;
+            ps.setString(idx++, customer.getName().trim());
+            ps.setString(idx++, customer.getIdentityCardNum().trim());
+            if (customer.getAge() != null) {
+                ps.setInt(idx++, customer.getAge());
+            } else {
+                ps.setNull(idx++, Types.INTEGER);
+            }
+            ps.setString(idx++, customer.getEmail().trim());
+            ps.setString(idx++, customer.getPhoneNum().trim());
+            ps.setString(idx++, customer.getAddress().trim());
+
+            if (updateProfileImage) {
+                if (profileImageName == null || profileImageName.trim().isEmpty()) {
+                    ps.setNull(idx++, Types.VARCHAR);
+                } else {
+                    ps.setString(idx++, profileImageName.trim());
+                }
+                if (hasDataColumn) {
+                    if (profileImageData == null || profileImageData.length == 0) {
+                        ps.setNull(idx++, Types.BINARY);
+                    } else {
+                        ps.setBytes(idx++, profileImageData);
+                    }
+                }
+            }
+
+            ps.setInt(idx, customer.getCustomerId());
             return ps.executeUpdate() > 0;
         }
     }
