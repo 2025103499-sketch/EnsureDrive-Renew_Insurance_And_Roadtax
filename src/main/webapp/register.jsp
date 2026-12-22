@@ -76,61 +76,8 @@
 <body class="min-h-screen bg-[#F5F6F8]">
 
 <% if ("verify".equals(step)) { %>
-    <!-- STEP 2: VERIFY YOUR EMAIL -->
-    <div id="stepVerify" class="min-h-screen bg-[#F5F6F8] flex items-center justify-center p-8">
-        <div class="w-full max-w-sm">
-            <div class="mb-6 flex items-center gap-3">
-                <svg width="40" height="40" viewBox="0 0 40 40" fill="none" class="shrink-0">
-                    <rect width="40" height="40" rx="11" fill="#F5D001" />
-                    <path d="M4 28 L4 22 Q4 20 6.5 20 L10 20 L13.5 14.5 Q15 12.5 18 12.5 L24 12.5 Q27 12.5 28.5 14.5 L31 20 L35 20 Q37 20 37 22 L37 28 Z" fill="#202124" />
-                    <path d="M15.5 20 L17.5 14 L25 14 L28 20 Z" fill="#FFF3A3" opacity="0.85" />
-                    <circle cx="29.5" cy="28" r="5.5" fill="#202124" />
-                    <circle cx="29.5" cy="28" r="2.8" fill="#F5D001" />
-                    <circle cx="29.5" cy="28" r="1.1" fill="#202124" />
-                    <circle cx="11.5" cy="28" r="5.5" fill="#202124" />
-                    <circle cx="11.5" cy="28" r="2.8" fill="#F5D001" />
-                    <circle cx="11.5" cy="28" r="1.1" fill="#202124" />
-                    <ellipse cx="36.2" cy="22.5" rx="1.8" ry="2.2" fill="#2878C7" />
-                    <ellipse cx="36.2" cy="22.5" rx="0.8" ry="1" fill="#fff" opacity="0.7" />
-                    <line x1="3.5" y1="21.5" x2="0" y2="21.5" stroke="#2878C7" stroke-width="2.2" stroke-linecap="round" />
-                    <line x1="3.5" y1="24.5" x2="0.5" y2="24.5" stroke="#2878C7" stroke-width="1.5" stroke-linecap="round" opacity="0.65" />
-                    <line x1="4.5" y1="18.5" x2="2.5" y2="18.5" stroke="#2878C7" stroke-width="1" stroke-linecap="round" opacity="0.4" />
-                    <text x="19.5" y="24.5" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="7.5" fill="#F5D001" opacity="0.55">E</text>
-                </svg>
-                <div>
-                    <div class="font-poppins font-extrabold text-[15px] text-[#202124] leading-none">
-                        Ensure<span class="text-[#2878C7]">Drive</span>
-                    </div>
-                    <div class="font-semibold text-[8.5px] text-[#6B7280] tracking-[0.09em] uppercase mt-1">
-                        Renew with Confidence
-                    </div>
-                </div>
-            </div>
-
-            <div class="bg-white rounded-2xl p-8 shadow-sm border border-[rgba(32,33,36,0.08)] text-center">
-                <div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <i data-lucide="mail" class="w-6 h-6 text-blue-600"></i>
-                </div>
-                <h2 class="font-poppins text-xl font-bold text-[#333333] mb-2">Verify Your Email</h2>
-                <p class="text-[#6B7280] text-sm mb-2">Please verify your email address to activate your account.</p>
-                <p class="text-[#333333] font-semibold text-sm mb-1"><%= escHtml(valEmail) %></p>
-                <p class="text-[#6B7280] text-xs mb-6">A verification link has been sent to your email address.</p>
-
-                <button type="button" onclick="completeVerification()"
-                        class="w-full py-3 bg-[#F5D001] hover:bg-[#E0BD00] text-[#202124] font-bold rounded-xl text-sm transition-all mb-3">
-                    I Have Verified My Email
-                </button>
-                <button type="button" id="resendBtn" onclick="resendEmail()"
-                        class="text-sm text-[#2878C7] font-semibold hover:underline">
-                    Resend Verification Email
-                </button>
-                <p id="resendStatus" class="hidden text-xs text-emerald-600 mt-2">Verification email resent successfully.</p>
-            </div>
-        </div>
-    </div>
-
-    <!-- STEP 3: EMAIL VERIFIED! -->
-    <div id="stepVerified" class="hidden min-h-screen bg-[#F5F6F8] flex items-center justify-center p-8">
+    <!-- STEP 2: ACCOUNT CREATED & ACTIVE -->
+    <div id="stepVerified" class="min-h-screen bg-[#F5F6F8] flex items-center justify-center p-8">
         <div class="w-full max-w-sm text-center">
             <div class="mb-6 flex items-center justify-center gap-3">
                 <svg width="40" height="40" viewBox="0 0 40 40" fill="none" class="shrink-0">
@@ -164,8 +111,9 @@
                 <div class="w-16 h-16 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
                     <i data-lucide="check-circle" class="w-7 h-7 text-emerald-600"></i>
                 </div>
-                <h2 class="font-poppins text-xl font-bold text-[#333333] mb-2">Email Verified!</h2>
-                <p class="text-[#6B7280] text-sm mb-2">Your email has been verified successfully.</p>
+                <h2 class="font-poppins text-xl font-bold text-[#333333] mb-2">Account Created!</h2>
+                <p class="text-[#6B7280] text-sm mb-2">A welcome email has been sent to:</p>
+                <p class="text-[#333333] font-semibold text-sm mb-4"><%= escHtml(valEmail) %></p>
                 <p class="text-[#6B7280] text-sm mb-6">Your account is now active. You can log in with your registered credentials.</p>
                 <a href="${pageContext.request.contextPath}/login.jsp?tab=customer"
                    class="block w-full py-3 bg-[#F5D001] text-[#202124] font-bold rounded-xl text-sm hover:bg-[#E0BD00] transition-all">
@@ -577,18 +525,6 @@
 
         function closeDiscardModal() {
             document.getElementById('discardModal').classList.add('hidden');
-        }
-
-        let resendCount = 0;
-        function resendEmail() {
-            resendCount++;
-            document.getElementById('resendBtn').textContent = "Resend Verification Email (" + resendCount + ")";
-            document.getElementById('resendStatus').classList.remove('hidden');
-        }
-
-        function completeVerification() {
-            document.getElementById('stepVerify').classList.add('hidden');
-            document.getElementById('stepVerified').classList.remove('hidden');
         }
 
         window.addEventListener('DOMContentLoaded', function() {

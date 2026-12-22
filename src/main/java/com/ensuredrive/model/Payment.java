@@ -5,6 +5,8 @@ import java.sql.Date;
 public class Payment {
     private int paymentId;
     private int renewalId;
+    private int customerId;
+    private String paymentRef;
     private double amount;
     private String paymentMethod;
     private Date paymentDate;
@@ -15,6 +17,12 @@ public class Payment {
 
     public int getRenewalId() { return renewalId; }
     public void setRenewalId(int renewalId) { this.renewalId = renewalId; }
+
+    public int getCustomerId() { return customerId; }
+    public void setCustomerId(int customerId) { this.customerId = customerId; }
+
+    public String getPaymentRef() { return paymentRef; }
+    public void setPaymentRef(String paymentRef) { this.paymentRef = paymentRef; }
 
     public double getAmount() { return amount; }
     public void setAmount(double amount) { this.amount = amount; }

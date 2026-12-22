@@ -1,5 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
-<%@ page import="java.sql.*, java.util.*, java.net.URLEncoder, java.lang.reflect.Method, com.ensuredrive.util.DBConnection" %>
+<%@ page import="java.sql.*, java.util.*, java.util.regex.*, java.net.URLEncoder, java.lang.reflect.Method, com.ensuredrive.util.DBConnection" %>
 <%!
     public String escTopbarHtml(String val) {
         if (val == null) return "";
@@ -37,6 +37,15 @@
             }
         }
         return null;
+    }
+
+    public int extractRenIdFromText(String title, String msg) {
+        String combined = (title != null ? title : "") + " " + (msg != null ? msg : "");
+        Matcher m = Pattern.compile("(?i)REN-0*(\\d+)").matcher(combined);
+        if (m.find()) {
+            try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) {}
+        }
+        return 0;
     }
 %>
 <%
@@ -93,6 +102,12 @@
             storedTopPic = sessPicObj.toString().trim();
         }
     }
+
+    String notifPageUrl = isAdminUser
+            ? (tbCtx + "/admin/notification.jsp")
+            : (application.getResource("/customer/notifications.jsp") != null
+                ? (tbCtx + "/customer/notifications.jsp")
+                : (tbCtx + "/customer/tracker.jsp"));
 
     int unreadCount = 0;
     List recentNotifs = new ArrayList();
@@ -166,11 +181,39 @@
                     try (ResultSet rsL = psL.executeQuery()) {
                         while (rsL.next()) {
                             Map m = new HashMap();
-                            m.put("title", cols.contains("TITLE") ? rsL.getString("TITLE") : "Notification");
-                            m.put("message", cols.contains("MESSAGE") ? rsL.getString("MESSAGE") : "");
-                            boolean isUnread = true;
-                            if (cols.contains("IS_READ")) isUnread = (rsL.getInt("IS_READ") == 0);
-                            m.put("unread", Boolean.valueOf(isUnread));
+                            String title = cols.contains("TITLE") && rsL.getString("TITLE") != null ? rsL.getString("TITLE") : "Notification";
+                            String msg   = cols.contains("MESSAGE") && rsL.getString("MESSAGE") != null ? rsL.getString("MESSAGE") : "";
+                            int renId = 0;
+                            if (cols.contains("RENEWAL_ID")) {
+                                try {
+                                    Object ro = rsL.getObject("RENEWAL_ID");
+                                    if (ro != null) renId = Integer.parseInt(ro.toString());
+                                } catch (Exception ignored) {}
+                            }
+                            if (renId <= 0) renId = extractRenIdFromText(title, msg);
+
+                            String combinedLower = (title + " " + msg).toLowerCase();
+                            String targetUrl = notifPageUrl;
+                            String actionHint = "View notification";
+
+                            if (combinedLower.contains("approved") || combinedLower.contains("payment required")
+                                    || combinedLower.contains("proceed to payment") || combinedLower.contains("quotation ready")) {
+                                targetUrl = (renId > 0)
+                                        ? (tbCtx + "/customer/payment.jsp?renewalId=" + renId)
+                                        : (tbCtx + "/customer/tracker.jsp");
+                                actionHint = (renId > 0) ? "Proceed to Payment" : "Track Status";
+                            } else if (combinedLower.contains("reminder") || combinedLower.contains("expir")) {
+                                targetUrl = tbCtx + "/customer/renewal.jsp";
+                                actionHint = "Apply for Renewal";
+                            } else if (renId > 0) {
+                                targetUrl = tbCtx + "/customer/tracker.jsp?id=" + renId;
+                                actionHint = "Track Application";
+                            }
+
+                            m.put("title", title);
+                            m.put("message", msg);
+                            m.put("targetUrl", targetUrl);
+                            m.put("actionHint", actionHint);
                             recentNotifs.add(m);
                         }
                     }
@@ -187,11 +230,36 @@
                      ResultSet rsL = psL.executeQuery()) {
                     while (rsL.next()) {
                         Map m = new HashMap();
-                        m.put("title", cols.contains("TITLE") ? rsL.getString("TITLE") : "Admin Alert");
-                        m.put("message", cols.contains("MESSAGE") ? rsL.getString("MESSAGE") : "");
-                        boolean isUnread = true;
-                        if (cols.contains("IS_READ")) isUnread = (rsL.getInt("IS_READ") == 0);
-                        m.put("unread", Boolean.valueOf(isUnread));
+                        String title = cols.contains("TITLE") && rsL.getString("TITLE") != null ? rsL.getString("TITLE") : "Admin Alert";
+                        String msg   = cols.contains("MESSAGE") && rsL.getString("MESSAGE") != null ? rsL.getString("MESSAGE") : "";
+                        int renId = 0;
+                        if (cols.contains("RENEWAL_ID")) {
+                            try {
+                                Object ro = rsL.getObject("RENEWAL_ID");
+                                if (ro != null) renId = Integer.parseInt(ro.toString());
+                            } catch (Exception ignored) {}
+                        }
+                        if (renId <= 0) renId = extractRenIdFromText(title, msg);
+
+                        String combinedLower = (title + " " + msg).toLowerCase();
+                        String targetUrl = notifPageUrl;
+                        String actionHint = "View notification";
+
+                        if (renId > 0) {
+                            targetUrl = tbCtx + "/admin/applications.jsp?id=" + renId;
+                            actionHint = combinedLower.contains("payment") ? "Verify Payment" : "Manage Application";
+                        } else if (combinedLower.contains("customer") && (combinedLower.contains("register") || combinedLower.contains("new") || combinedLower.contains("account"))) {
+                            targetUrl = tbCtx + "/admin/dashboard.jsp";
+                            actionHint = "Open Dashboard";
+                        } else if (combinedLower.contains("expir")) {
+                            targetUrl = tbCtx + "/admin/applications.jsp";
+                            actionHint = "View Applications";
+                        }
+
+                        m.put("title", title);
+                        m.put("message", msg);
+                        m.put("targetUrl", targetUrl);
+                        m.put("actionHint", actionHint);
                         recentNotifs.add(m);
                     }
                 }
@@ -208,16 +276,10 @@
         }
     }
     boolean hasTopPic = !topPicUrl.isEmpty();
-
-    String notifPageUrl = isAdminUser
-            ? (tbCtx + "/admin/notification.jsp")
-            : (application.getResource("/customer/notifications.jsp") != null
-                ? (tbCtx + "/customer/notifications.jsp")
-                : (tbCtx + "/customer/tracker.jsp"));
 %>
 <header class="sticky top-0 z-30 h-16 bg-white border-b border-[#E5E7EB] px-4 sm:px-6 flex items-center justify-between gap-2">
     <div class="flex items-center gap-2.5 min-w-0">
-        <!-- Butang Menu (Hamburger) untuk Telefon Pintar & Tablet -->
+        <!-- Mobile / Tablet Hamburger Button -->
         <button type="button" onclick="openMobileNav()" aria-label="Open navigation" title="Menu"
                 class="<%= isAdminUser ? "lg:hidden" : "md:hidden" %> p-2 -ml-1 rounded-xl bg-[#F5F6F8] text-[#202124] hover:bg-[#F5D001] transition-colors shrink-0">
             <i data-lucide="menu" class="w-5 h-5"></i>
@@ -229,7 +291,7 @@
     </div>
 
     <div class="flex items-center gap-3 sm:gap-4 shrink-0">
-        <!-- Notification Bell with Yellow Dot Pop-Up -->
+        <!-- Notification Bell with Smart Deep-Link Dropdown -->
         <div class="relative">
             <button type="button" onclick="toggleTopbarNotifMenu()"
                     class="relative p-2 rounded-xl text-[#374151] hover:bg-[#F3F4F6] transition-colors"
@@ -243,7 +305,6 @@
                 <% } %>
             </button>
 
-            <!-- Notification Dropdown (Every Notification Item Has a Yellow Dot) -->
             <div id="topbarNotifDropdown"
                  class="hidden absolute right-0 mt-2 w-80 sm:w-96 bg-white border border-[#E5E7EB] rounded-2xl shadow-xl z-50 overflow-hidden">
                 <div class="px-4 py-3 bg-[#F9FAFB] border-b border-[#E5E7EB] flex items-center justify-between">
@@ -267,12 +328,15 @@
                                 Map nItem = (Map) recentNotifs.get(nIdx);
                                 String nTitle = (String) nItem.get("title");
                                 String nMsg = (String) nItem.get("message");
+                                String nUrl = (String) nItem.get("targetUrl");
+                                String nHint = (String) nItem.get("actionHint");
                         %>
-                            <a href="<%= notifPageUrl %>" class="flex items-start gap-3 p-3.5 hover:bg-[#F9FAFB] transition-colors">
+                            <a href="<%= escTopbarHtml(nUrl) %>" class="flex items-start gap-3 p-3.5 hover:bg-[#F9FAFB] transition-colors">
                                 <span class="w-2.5 h-2.5 rounded-full bg-[#F5D001] ring-2 ring-[#F5D001]/30 mt-1 shrink-0"></span>
                                 <div class="min-w-0 flex-1">
                                     <div class="text-xs font-bold text-[#202124] truncate"><%= escTopbarHtml(nTitle) %></div>
                                     <div class="text-[11px] text-[#6B7280] line-clamp-2 mt-0.5"><%= escTopbarHtml(nMsg) %></div>
+                                    <div class="text-[10px] font-bold text-[#2878C7] mt-1"><%= escTopbarHtml(nHint) %> &rarr;</div>
                                 </div>
                             </a>
                         <% } %>
@@ -312,7 +376,7 @@
     </div>
 </header>
 
-<!-- Modal Pratonton Gambar Profil -->
+<!-- Profile Picture Lightbox Modal -->
 <div id="globalAvatarLightboxModal"
      onclick="if(event.target === this) closeAvatarLightbox();"
      class="hidden fixed inset-0 z-[100] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">

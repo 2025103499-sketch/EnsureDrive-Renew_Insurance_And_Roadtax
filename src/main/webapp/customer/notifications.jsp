@@ -227,7 +227,8 @@
                                 <% } %>
 
                                 <% if (!n.isReminder() && n.getRenewalId() != null) { %>
-                                    <a href="${pageContext.request.contextPath}/customer/tracker.jsp"
+                                    <!-- UPDATED: Deep-link terus ke kad permohonan spesifik di tracker.jsp -->
+                                    <a href="${pageContext.request.contextPath}/customer/tracker.jsp?id=<%= n.getRenewalId() %>"
                                        class="flex items-center gap-2 px-5 py-2.5 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl text-sm transition-all shadow-sm hover:shadow-md">
                                         <i data-lucide="activity" class="w-4 h-4"></i> Track Renewal Status
                                     </a>

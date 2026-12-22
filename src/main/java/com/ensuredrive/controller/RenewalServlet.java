@@ -26,6 +26,7 @@ import jakarta.servlet.http.Part;
 import com.ensuredrive.dao.RenewalDAO;
 import com.ensuredrive.model.Customer;
 import com.ensuredrive.util.DBConnection;
+import com.ensuredrive.util.EmailService;
 
 @WebServlet("/RenewalServlet")
 @MultipartConfig(
@@ -78,7 +79,22 @@ public class RenewalServlet extends HttpServlet {
 
             boolean submitted = renewalDAO.submitRenewalApplication(customer.getCustomerId(), vehicleId, renewalType);
             if (submitted) {
-                linkAndSaveAllDocumentsForRenewal(request, customer.getCustomerId(), vehicleId);
+                int renewalId = linkAndSaveAllDocumentsForRenewal(request, customer.getCustomerId(), vehicleId);
+
+                // Send confirmation email to Customer & alert email to Admin asynchronously
+                try {
+                    if (renewalId > 0) {
+                        String plateNumber = getPlateNumber(vehicleId);
+                        String baseUrl = EmailService.getBaseUrl(request);
+                        EmailService.sendApplicationSubmittedCustomer(
+                                customer.getEmail(), customer.getName(), renewalId, plateNumber, baseUrl);
+                        EmailService.sendApplicationSubmittedAdmin(
+                                customer.getName(), customer.getEmail(), renewalId, plateNumber, baseUrl);
+                    }
+                } catch (Exception emailEx) {
+                    System.err.println("[RenewalServlet] Failed to queue notification emails: " + emailEx.getMessage());
+                }
+
                 request.setAttribute("renewalSubmitted", true);
                 request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
             } else {
@@ -94,6 +110,21 @@ public class RenewalServlet extends HttpServlet {
             request.setAttribute("submitError", "Database error: " + e.getMessage());
             request.getRequestDispatcher("/customer/renewal.jsp").forward(request, response);
         }
+    }
+
+    private String getPlateNumber(int vehicleId) {
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement("SELECT PLATE_NUMBER FROM VEHICLE WHERE VEHICLE_ID = ?")) {
+            ps.setInt(1, vehicleId);
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next() && rs.getString("PLATE_NUMBER") != null) {
+                    return rs.getString("PLATE_NUMBER").trim();
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return "N/A";
     }
 
     private boolean hasUploadedParts(HttpServletRequest request) {
@@ -159,11 +190,11 @@ public class RenewalServlet extends HttpServlet {
         return null;
     }
 
-    private void linkAndSaveAllDocumentsForRenewal(HttpServletRequest request, int customerId, int vehicleId) {
+    private int linkAndSaveAllDocumentsForRenewal(HttpServletRequest request, int customerId, int vehicleId) {
+        int latestRenewalId = 0;
         try (Connection conn = DBConnection.getConnection()) {
             ensureDocumentColumns(conn);
 
-            int latestRenewalId = 0;
             try (PreparedStatement psMax = conn.prepareStatement(
                     "SELECT MAX(RENEWAL_ID) FROM RENEWAL WHERE CUSTOMER_ID = ? AND VEHICLE_ID = ?")) {
                 psMax.setInt(1, customerId);
@@ -172,9 +203,9 @@ public class RenewalServlet extends HttpServlet {
                     if (rs.next()) latestRenewalId = rs.getInt(1);
                 }
             }
-            if (latestRenewalId <= 0) return;
+            if (latestRenewalId <= 0) return 0;
 
-            // A. Pautkan dokumen sedia ada milik kenderaan (termasuk FILE_DATA binari jika ada)
+            // A. Link existing vehicle documents (including binary FILE_DATA if present)
             try (PreparedStatement psUpd = conn.prepareStatement(
                     "UPDATE DOCUMENT SET RENEWAL_ID = ? " +
                     "WHERE VEHICLE_ID = ? AND RENEWAL_ID IS NULL AND COALESCE(UPLOADED_BY, 'CUSTOMER') = 'CUSTOMER'")) {
@@ -194,7 +225,7 @@ public class RenewalServlet extends HttpServlet {
                 }
             }
 
-            // B. Simpan semua fail baharu terus ke dalam lajur FILE_DATA (BYTEA) PostgreSQL
+            // B. Save newly uploaded files into PostgreSQL FILE_DATA (BYTEA)
             String contentType = request.getContentType();
             if (contentType != null && contentType.toLowerCase().startsWith("multipart/")) {
                 String[] docTypes = request.getParameterValues("renewalDocTypes");
@@ -239,6 +270,7 @@ public class RenewalServlet extends HttpServlet {
         } catch (Exception e) {
             e.printStackTrace();
         }
+        return latestRenewalId;
     }
 
     private String formatFileSize(long bytes) {

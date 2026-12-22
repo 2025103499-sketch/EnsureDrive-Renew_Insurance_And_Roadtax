@@ -12,6 +12,7 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import com.ensuredrive.dao.CustomerDAO;
 import com.ensuredrive.model.Customer;
+import com.ensuredrive.util.EmailService;
 
 @WebServlet("/RegisterServlet")
 public class RegisterServlet extends HttpServlet {
@@ -117,7 +118,7 @@ public class RegisterServlet extends HttpServlet {
                 return;
             }
 
-            // Bina JavaBean Customer dan simpan ke Oracle Database
+            // Build Customer JavaBean and save to database
             Customer customer = new Customer();
             customer.setName(name.trim());
             customer.setIdentityCardNum(formattedIdNumber);
@@ -130,6 +131,17 @@ public class RegisterServlet extends HttpServlet {
             boolean created = customerDAO.registerCustomer(customer);
 
             if (created) {
+                // Send welcome email to customer & alert email to admin asynchronously
+                try {
+                    String cleanEmail = email.trim();
+                    String cleanName  = name.trim();
+                    String baseUrl    = EmailService.getBaseUrl(request);
+                    EmailService.sendRegistrationWelcome(cleanEmail, cleanName, baseUrl);
+                    EmailService.sendAdminNewCustomerAlert(cleanName, cleanEmail, formattedPhone, baseUrl);
+                } catch (Exception emailEx) {
+                    System.err.println("[RegisterServlet] Failed to queue registration emails: " + emailEx.getMessage());
+                }
+
                 request.setAttribute("step", "verify");
                 request.setAttribute("email", email.trim());
                 request.getRequestDispatcher("/register.jsp").forward(request, response);

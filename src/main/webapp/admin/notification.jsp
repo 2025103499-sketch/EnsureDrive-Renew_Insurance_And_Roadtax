@@ -1,5 +1,5 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
-<%@ page import="java.util.*" %>
+<%@ page import="java.util.*, java.util.regex.*" %>
 <%@ page import="com.ensuredrive.model.*" %>
 <%@ page import="com.ensuredrive.dao.*" %>
 <%@ page import="com.ensuredrive.dao.AdminDAO.AdminNotificationItem" %>
@@ -12,15 +12,25 @@
                   .replace("\"", "&quot;")
                   .replace("'", "&#39;");
     }
+
+    public int extractAdminRenId(String title, String message) {
+        String combined = (title != null ? title : "") + " " + (message != null ? message : "");
+        Matcher m = Pattern.compile("(?i)REN-0*(\\d+)").matcher(combined);
+        if (m.find()) {
+            try { return Integer.parseInt(m.group(1)); } catch (Exception ignored) {}
+        }
+        return 0;
+    }
 %>
 <%
-    // Kawalan sesi pentadbir (Admin)
-   Object adminObj = session.getAttribute("employee") != null ? session.getAttribute("employee") : session.getAttribute("admin");
-if (adminObj == null) {
-    response.sendRedirect(request.getContextPath() + "/login.jsp?tab=admin");
-    return;
-}
+    // Admin session guard
+    Object adminObj = session.getAttribute("employee") != null ? session.getAttribute("employee") : session.getAttribute("admin");
+    if (adminObj == null) {
+        response.sendRedirect(request.getContextPath() + "/login.jsp?tab=admin");
+        return;
+    }
 
+    String ctx = request.getContextPath();
     String flashError = (String) session.getAttribute("adminFlashError");
     session.removeAttribute("adminFlashError");
 
@@ -33,7 +43,6 @@ if (adminObj == null) {
         if (!n.isRead()) unreadCount++;
     }
 
-    // Pencetus notifikasi pentadbir (ADMIN_NOTIF_TRIGGERS)
     String[] adminNotifTriggers = {
         "New renewal application submitted",
         "Customer uploaded documents",
@@ -49,15 +58,10 @@ if (adminObj == null) {
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Notifications - EnsureDrive</title>
 
-    <!-- Google Fonts: Poppins & Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-
-    <!-- Tailwind CSS CDN -->
     <script src="https://cdn.tailwindcss.com"></script>
-
-    <!-- Lucide Icons CDN -->
     <script src="https://unpkg.com/lucide@latest"></script>
 
     <style>
@@ -73,8 +77,8 @@ if (adminObj == null) {
 </head>
 <body class="flex h-screen bg-[#F5F6F8] overflow-hidden">
 
-    <!-- Borang Tersembunyi untuk Tindakan Mark as Read & Delete -->
-    <form id="notifActionForm" action="<%= request.getContextPath() %>/AdminNotificationServlet" method="post" class="hidden">
+    <!-- Hidden Form for Mark as Read & Delete Actions -->
+    <form id="notifActionForm" action="<%= ctx %>/AdminNotificationServlet" method="post" class="hidden">
         <input type="hidden" name="action" id="notifActionInput" value="" />
         <input type="hidden" name="ids" id="notifIdsInput" value="" />
     </form>
@@ -86,7 +90,6 @@ if (adminObj == null) {
 
     <!-- Main Content -->
     <main class="flex-1 overflow-y-auto min-w-0">
-        <!-- Sticky Topbar -->
         <jsp:include page="/includes/topbar.jsp" />
 
         <div class="p-6 space-y-5">
@@ -125,7 +128,7 @@ if (adminObj == null) {
                 </div>
             </div>
 
-            <!-- Bulk Selection Toolbar (Shown when notifications exist) -->
+            <!-- Bulk Selection Toolbar -->
             <% if (totalCount > 0) { %>
                 <div class="flex items-center gap-3 flex-wrap bg-white/70 border border-white/60 rounded-2xl px-4 py-3 shadow-sm">
                     <label class="flex items-center gap-2 cursor-pointer select-none">
@@ -162,6 +165,30 @@ if (adminObj == null) {
                     for (AdminNotificationItem n : mine) {
                         boolean isUnread = !n.isRead();
                         String type = n.getType();
+                        String titleText = n.getTitle() != null ? n.getTitle() : "";
+                        String msgText = n.getMessage() != null ? n.getMessage() : "";
+                        String lowerCombined = (titleText + " " + msgText).toLowerCase();
+                        int renId = extractAdminRenId(titleText, msgText);
+
+                        String navUrl = null;
+                        String navLabel = null;
+                        String navBtnClass = "bg-[#202124] hover:bg-black text-white";
+                        if (renId > 0) {
+                            navUrl = ctx + "/admin/applications.jsp?id=" + renId;
+                            if (lowerCombined.contains("payment")) {
+                                navLabel = "Verify Payment (REN-" + String.format("%03d", renId) + ")";
+                                navBtnClass = "bg-emerald-600 hover:bg-emerald-700 text-white";
+                            } else {
+                                navLabel = "Manage Application (REN-" + String.format("%03d", renId) + ")";
+                                navBtnClass = "bg-[#F5D001] hover:bg-[#E0BD00] text-[#202124]";
+                            }
+                        } else if (lowerCombined.contains("customer") && (lowerCombined.contains("register") || lowerCombined.contains("account") || lowerCombined.contains("new"))) {
+                            navUrl = ctx + "/admin/dashboard.jsp";
+                            navLabel = "Open Dashboard";
+                        } else if (lowerCombined.contains("expir")) {
+                            navUrl = ctx + "/admin/applications.jsp";
+                            navLabel = "View Applications";
+                        }
 
                         String borderClass = "border-blue-200";
                         String unreadBgClass = "bg-blue-50";
@@ -187,14 +214,12 @@ if (adminObj == null) {
                          data-default-border="<%= borderClass %>"
                          class="notif-card rounded-2xl border <%= borderClass %> <%= cardBgClass %> transition-all">
                         <div class="p-4 flex items-start gap-3">
-                            <!-- Row Checkbox -->
                             <input type="checkbox"
                                    value="<%= n.getId() %>"
                                    data-unread="<%= isUnread ? "1" : "0" %>"
                                    onchange="handleRowCheckboxChange()"
                                    class="notif-checkbox w-4 h-4 accent-[#F5D001] rounded cursor-pointer mt-0.5 shrink-0" />
 
-                            <!-- Type Icon -->
                             <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 <%= iconBgClass %>">
                                 <% if ("warning".equals(type)) { %>
                                     <i data-lucide="alert-circle" class="w-4 h-4 text-amber-600"></i>
@@ -207,12 +232,11 @@ if (adminObj == null) {
                                 <% } %>
                             </div>
 
-                            <!-- Content (Clicking unread notification marks it as read) -->
                             <div class="flex-1 min-w-0 <%= isUnread ? "cursor-pointer" : "" %>"
                                  <% if (isUnread) { %>onclick="submitNotifAction('markRead', '<%= n.getId() %>')"<% } %>>
                                 <div class="flex items-center gap-2 flex-wrap">
                                     <span class="text-sm text-[#333333] <%= isUnread ? "font-bold" : "font-semibold" %>">
-                                        <%= escapeHtml(n.getTitle()) %>
+                                        <%= escapeHtml(titleText) %>
                                     </span>
                                     <% if (isUnread) { %>
                                         <span class="w-2 h-2 bg-[#2878C7] rounded-full shrink-0"></span>
@@ -222,11 +246,20 @@ if (adminObj == null) {
                                         </span>
                                     <% } %>
                                 </div>
-                                <p class="text-xs text-[#6B7280] mt-0.5"><%= escapeHtml(n.getMessage()) %></p>
+                                <p class="text-xs text-[#6B7280] mt-0.5"><%= escapeHtml(msgText) %></p>
                                 <span class="text-[10px] text-[#6B7280]/60 mt-0.5 block"><%= escapeHtml(n.getTime()) %></span>
+
+                                <% if (navUrl != null && navLabel != null) { %>
+                                    <div class="mt-2.5">
+                                        <a href="<%= escapeHtml(navUrl) %>" onclick="event.stopPropagation();"
+                                           class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shadow-sm <%= navBtnClass %>">
+                                            <i data-lucide="arrow-right-circle" class="w-3.5 h-3.5"></i>
+                                            <%= escapeHtml(navLabel) %>
+                                        </a>
+                                    </div>
+                                <% } %>
                             </div>
 
-                            <!-- Single Delete Button -->
                             <button type="button"
                                     onclick="submitNotifAction('delete', '<%= n.getId() %>')"
                                     title="Delete notification"
@@ -239,7 +272,6 @@ if (adminObj == null) {
                     }
                 } else {
                 %>
-                    <!-- Empty State -->
                     <div class="bg-white border border-[#E0E0E0] rounded-2xl shadow-sm p-12 text-center">
                         <div class="w-14 h-14 bg-emerald-100 rounded-full flex items-center justify-center mx-auto mb-4">
                             <i data-lucide="check-circle" class="w-6 h-6 text-emerald-600"></i>
@@ -286,7 +318,6 @@ if (adminObj == null) {
             const checkedBoxes = checkboxes.filter(cb => cb.checked);
             const selectedCount = checkedBoxes.length;
 
-            // Kemas kini sorotan bingkai kad mengikut pilihan
             checkboxes.forEach(cb => {
                 const card = document.getElementById('notifCard-' + cb.value);
                 if (!card) return;
@@ -300,7 +331,6 @@ if (adminObj == null) {
                 }
             });
 
-            // Kemas kini bar alat pukal
             const selectAllCb = document.getElementById('selectAllNotifs');
             const selectAllLabel = document.getElementById('selectAllLabel');
             const bulkControls = document.getElementById('bulkActionControls');
