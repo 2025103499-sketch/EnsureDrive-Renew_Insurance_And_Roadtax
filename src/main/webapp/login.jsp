@@ -21,10 +21,13 @@
 %>
 <%
     String initialTab = request.getParameter("tab");
-    if (initialTab == null || (!initialTab.equals("customer") && !initialTab.equals("admin"))) {
+    if (initialTab == null || (!"customer".equalsIgnoreCase(initialTab) && !"admin".equalsIgnoreCase(initialTab))) {
         Object attrTab = request.getAttribute("tab");
         initialTab = (attrTab != null) ? attrTab.toString() : "customer";
     }
+    initialTab = "admin".equalsIgnoreCase(initialTab) ? "admin" : "customer";
+    boolean isAdmin = "admin".equals(initialTab);
+
     String errorMsg = (String) request.getAttribute("error");
     String successMsg = (String) request.getAttribute("success");
     String infoMsg = (String) request.getAttribute("info");
@@ -33,15 +36,15 @@
 
     String googleClientId = SocialLoginServlet.getGoogleClientId();
     String facebookAppId = SocialLoginServlet.getFacebookAppId();
-    boolean googleEnabled = googleClientId != null && !googleClientId.isEmpty();
-    boolean facebookEnabled = facebookAppId != null && !facebookAppId.isEmpty();
+    boolean googleEnabled = !isAdmin && googleClientId != null && !googleClientId.isEmpty();
+    boolean facebookEnabled = !isAdmin && facebookAppId != null && !facebookAppId.isEmpty();
 %>
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Sign In - EnsureDrive</title>
+    <title><%= isAdmin ? "Admin Sign In" : "Sign In" %> - EnsureDrive</title>
 
     <!-- Google Fonts: Poppins, Inter & DM Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -184,20 +187,12 @@
                     </div>
                 </div>
 
-                <h2 class="font-poppins text-2xl font-bold text-[#333333] mb-1">Welcome back</h2>
-                <p class="text-[#6B7280] text-sm">Sign in to your EnsureDrive account</p>
-            </div>
-
-            <!-- Role Switch Tabs -->
-            <div class="flex bg-[#ECEDEF] rounded-xl p-1 mb-6">
-                <button type="button" id="tabCustomer" onclick="switchTab('customer')"
-                        class="flex-1 py-2 rounded-lg text-sm font-semibold transition-all bg-white text-[#333333] shadow-sm">
-                    Customer
-                </button>
-                <button type="button" id="tabAdmin" onclick="switchTab('admin')"
-                        class="flex-1 py-2 rounded-lg text-sm font-semibold transition-all text-[#6B7280]">
-                    Administrator
-                </button>
+                <h2 class="font-poppins text-2xl font-bold text-[#333333] mb-1">
+                    <%= isAdmin ? "Admin Sign In" : "Welcome back" %>
+                </h2>
+                <p class="text-[#6B7280] text-sm">
+                    <%= isAdmin ? "Sign in to your EnsureDrive administrator account" : "Sign in to your EnsureDrive account" %>
+                </p>
             </div>
 
             <!-- Success Message (e.g. after Registration or Logout) -->
@@ -246,7 +241,7 @@
                     <label for="emailInput" class="text-sm font-semibold text-[#333333] block mb-1.5">Email Address</label>
                     <input type="email" id="emailInput" name="email" value="<%= escHtml(prefillEmail) %>" required
                            class="w-full px-4 py-3 bg-white border border-[rgba(32,33,36,0.12)] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7]"
-                           placeholder="e.g. EnsureDrive@gmail.com" />
+                           placeholder="<%= isAdmin ? "Administrator email" : "e.g. EnsureDrive@gmail.com" %>" />
                 </div>
 
                 <div>
@@ -255,7 +250,7 @@
                     </label>
                     <div class="relative">
                         <input type="password" id="passwordInput" name="password" required
-                               placeholder="Enter your password"
+                               placeholder="<%= isAdmin ? "Administrator password" : "Enter your password" %>"
                                class="w-full px-4 py-3 pr-11 bg-white border border-[rgba(32,33,36,0.12)] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] transition" />
                         <button type="button" onclick="togglePasswordVisibility()" aria-label="Toggle password visibility"
                                 class="absolute right-3 top-1/2 -translate-y-1/2 text-[#6B7280] hover:text-[#333333] transition-colors">
@@ -279,7 +274,7 @@
             </form>
 
             <!-- Customer-only Links & Social Login Options -->
-            <div id="customerLinks">
+            <div id="customerLinks" class="<%= isAdmin ? "hidden" : "" %>">
                 <div class="mt-3 flex items-center justify-between text-xs">
                     <a href="${pageContext.request.contextPath}/forgot-password.jsp"
                        class="text-[#2878C7] font-semibold hover:underline">
@@ -365,8 +360,8 @@
                 </div>
             </div>
 
-            <!-- Admin-only Placeholder Container (prevents null DOM references) -->
-            <div id="adminLinks" class="hidden mt-4 text-center text-xs text-[#6B7280]">
+            <!-- Admin-only Notice -->
+            <div id="adminLinks" class="<%= isAdmin ? "" : "hidden " %>mt-4 text-center text-xs text-[#6B7280]">
                 Authorized EnsureDrive administrators and staff only.
             </div>
         </div>
@@ -427,46 +422,6 @@
         function hideClientError() {
             const box = document.getElementById('clientErrorBox');
             if (box) box.classList.add('hidden');
-        }
-
-        function switchTab(role, clearInputs) {
-            if (typeof clearInputs === 'undefined') clearInputs = true;
-
-            const roleInput = document.getElementById('roleInput');
-            const tabCustomer = document.getElementById('tabCustomer');
-            const tabAdmin = document.getElementById('tabAdmin');
-            const customerLinks = document.getElementById('customerLinks');
-            const adminLinks = document.getElementById('adminLinks');
-            const emailInput = document.getElementById('emailInput');
-            const passwordInput = document.getElementById('passwordInput');
-
-            roleInput.value = role;
-
-            if (role === 'admin') {
-                tabAdmin.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all bg-white text-[#333333] shadow-sm";
-                tabCustomer.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all text-[#6B7280]";
-                if (customerLinks) customerLinks.classList.add('hidden');
-                if (adminLinks) adminLinks.classList.remove('hidden');
-                emailInput.placeholder = "Administrator email";
-                passwordInput.placeholder = "Administrator password";
-            } else {
-                tabCustomer.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all bg-white text-[#333333] shadow-sm";
-                tabAdmin.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all text-[#6B7280]";
-                if (adminLinks) adminLinks.classList.add('hidden');
-                if (customerLinks) customerLinks.classList.remove('hidden');
-                emailInput.placeholder = "e.g. EnsureDrive@gmail.com";
-                passwordInput.placeholder = "Enter your password";
-            }
-
-            if (clearInputs) {
-                emailInput.value = "";
-                passwordInput.value = "";
-                hideClientError();
-                const errBox = document.getElementById('serverErrorBox');
-                const infoBox = document.getElementById('serverInfoBox');
-                if (errBox) errBox.classList.add('hidden');
-                if (infoBox) infoBox.classList.add('hidden');
-            }
         }
 
         function togglePasswordVisibility() {
@@ -619,7 +574,6 @@
         }
 
         window.addEventListener('DOMContentLoaded', function() {
-            switchTab('<%= escJs(initialTab) %>', false);
             if (GOOGLE_ENABLED) {
                 initGoogleButton();
             }

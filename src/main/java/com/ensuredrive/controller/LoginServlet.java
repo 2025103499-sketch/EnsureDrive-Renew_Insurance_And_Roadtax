@@ -18,6 +18,15 @@ import com.ensuredrive.model.Employee;
 public class LoginServlet extends HttpServlet {
     private static final long serialVersionUID = 1L;
 
+    private HttpSession resetSession(HttpServletRequest request) {
+        // Bersihkan sesi lama supaya sesi Customer & Admin tidak bercampur
+        HttpSession oldSession = request.getSession(false);
+        if (oldSession != null) {
+            oldSession.invalidate();
+        }
+        return request.getSession(true);
+    }
+
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
@@ -28,34 +37,31 @@ public class LoginServlet extends HttpServlet {
         if (role == null || role.trim().isEmpty()) {
             role = request.getParameter("tab");
         }
-        if (role == null || role.trim().isEmpty()) {
-            role = "customer";
-        }
+        String normalizedRole = "admin".equalsIgnoreCase(role != null ? role.trim() : "")
+                ? "admin"
+                : "customer";
 
         String email = request.getParameter("email");
         String password = request.getParameter("password");
 
         if (email == null || email.trim().isEmpty() || password == null || password.isEmpty()) {
-            request.setAttribute("tab", role);
+            request.setAttribute("tab", normalizedRole);
             request.setAttribute("email", email);
             request.setAttribute("error", "Please enter your email address and password.");
             request.getRequestDispatcher("/login.jsp").forward(request, response);
             return;
         }
 
-        try {
-            // Bersihkan sesi lama supaya sesi Customer & Admin tidak bercampur
-            HttpSession oldSession = request.getSession(false);
-            if (oldSession != null) {
-                oldSession.invalidate();
-            }
-            HttpSession session = request.getSession(true);
+        String cleanEmail = email.trim();
 
-            if ("admin".equalsIgnoreCase(role.trim())) {
-                EmployeeDAO empDAO = new EmployeeDAO();
-                Employee emp = empDAO.authenticate(email, password);
+        try {
+            EmployeeDAO empDAO = new EmployeeDAO();
+
+            if ("admin".equals(normalizedRole)) {
+                Employee emp = empDAO.authenticate(cleanEmail, password);
 
                 if (emp != null) {
+                    HttpSession session = resetSession(request);
                     session.setAttribute("admin", emp);
                     session.setAttribute("employee", emp);
                     session.setAttribute("userRole", emp.getRole()); // "ADMIN" atau "STAFF"
@@ -64,40 +70,54 @@ public class LoginServlet extends HttpServlet {
                     response.sendRedirect(request.getContextPath() + "/admin/dashboard.jsp");
                 } else {
                     request.setAttribute("tab", "admin");
-                    request.setAttribute("email", email);
+                    request.setAttribute("email", cleanEmail);
                     request.setAttribute("error", "Invalid administrator credentials. Please check your email and password.");
                     request.getRequestDispatcher("/login.jsp").forward(request, response);
                 }
+                return;
+            }
 
+            // Auto-detect: jika admin log masuk melalui halaman login biasa, terus halakan ke dashboard admin
+            Employee emp = empDAO.authenticate(cleanEmail, password);
+            if (emp != null) {
+                HttpSession session = resetSession(request);
+                session.setAttribute("admin", emp);
+                session.setAttribute("employee", emp);
+                session.setAttribute("userRole", emp.getRole());
+                session.setAttribute("userName", emp.getEmployeeName());
+                session.setAttribute("userEmail", emp.getEmail());
+                response.sendRedirect(request.getContextPath() + "/admin/dashboard.jsp");
+                return;
+            }
+
+            CustomerDAO custDAO = new CustomerDAO();
+            if (!custDAO.emailExists(cleanEmail)) {
+                request.setAttribute("tab", "customer");
+                request.setAttribute("email", cleanEmail);
+                request.setAttribute("error", "Account not found. Please register an account before logging in.");
+                request.getRequestDispatcher("/login.jsp").forward(request, response);
+                return;
+            }
+
+            Customer customer = custDAO.authenticate(cleanEmail, password);
+            if (customer != null) {
+                HttpSession session = resetSession(request);
+                session.setAttribute("customer", customer);
+                session.setAttribute("userRole", "CUSTOMER");
+                session.setAttribute("userName", customer.getName());
+                session.setAttribute("userEmail", customer.getEmail());
+                response.sendRedirect(request.getContextPath() + "/customer/dashboard.jsp");
             } else {
-                CustomerDAO custDAO = new CustomerDAO();
-                if (!custDAO.emailExists(email)) {
-                    request.setAttribute("tab", "customer");
-                    request.setAttribute("email", email);
-                    request.setAttribute("error", "Account not found. Please register an account before logging in.");
-                    request.getRequestDispatcher("/login.jsp").forward(request, response);
-                    return;
-                }
-
-                Customer customer = custDAO.authenticate(email, password);
-                if (customer != null) {
-                    session.setAttribute("customer", customer);
-                    session.setAttribute("userRole", "CUSTOMER");
-                    session.setAttribute("userName", customer.getName());
-                    session.setAttribute("userEmail", customer.getEmail());
-                    response.sendRedirect(request.getContextPath() + "/customer/dashboard.jsp");
-                } else {
-                    request.setAttribute("tab", "customer");
-                    request.setAttribute("email", email);
-                    request.setAttribute("error", "Invalid email or password. Please try again.");
-                    request.getRequestDispatcher("/login.jsp").forward(request, response);
-                }
+                request.setAttribute("tab", "customer");
+                request.setAttribute("email", cleanEmail);
+                request.setAttribute("error", "Invalid email or password. Please try again.");
+                request.getRequestDispatcher("/login.jsp").forward(request, response);
             }
 
         } catch (SQLException e) {
             e.printStackTrace();
-            request.setAttribute("tab", role);
-            request.setAttribute("email", email);
+            request.setAttribute("tab", normalizedRole);
+            request.setAttribute("email", cleanEmail);
             request.setAttribute("error", "Database connection error: " + e.getMessage());
             request.getRequestDispatcher("/login.jsp").forward(request, response);
         }
