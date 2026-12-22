@@ -33,12 +33,12 @@
 </head>
 <body id="home" class="min-h-screen bg-[#F5F6F8]">
 
-    <!-- ── Sticky Nav ── -->
+    <!-- ── Sticky Nav (Customer Only) ── -->
     <header class="sticky top-0 z-50 bg-white/90 backdrop-blur-sm border-b border-[rgba(32,33,36,0.08)] shadow-sm">
-        <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between gap-4">
-            
+        <div class="max-w-6xl mx-auto px-6 py-3 flex items-center justify-between gap-6">
+
             <!-- EnsureDrive Logo (Light Mode) -->
-            <a href="#home" class="flex items-center gap-3">
+            <a href="#home" class="flex items-center gap-3 shrink-0">
                 <svg width="40" height="40" viewBox="0 0 40 40" fill="none" class="shrink-0">
                     <rect width="40" height="40" rx="11" fill="#F5D001" />
                     <path d="M4 28 L4 22 Q4 20 6.5 20 L10 20 L13.5 14.5 Q15 12.5 18 12.5 L24 12.5 Q27 12.5 28.5 14.5 L31 20 L35 20 Q37 20 37 22 L37 28 Z" fill="#202124" />
@@ -57,10 +57,10 @@
                     <text x="19.5" y="24.5" text-anchor="middle" font-family="Arial,sans-serif" font-weight="900" font-size="7.5" fill="#F5D001" opacity="0.55">E</text>
                 </svg>
                 <div>
-                    <div class="font-poppins font-extrabold text-[15px] text-[#202124] leading-none">
+                    <div class="font-poppins font-extrabold text-[15px] text-[#202124] leading-none whitespace-nowrap">
                         Ensure<span class="text-[#2878C7]">Drive</span>
                     </div>
-                    <div class="font-semibold text-[8.5px] text-[#6B7280] tracking-[0.09em] uppercase mt-1">
+                    <div class="font-semibold text-[8.5px] text-[#6B7280] tracking-[0.09em] uppercase mt-1 whitespace-nowrap">
                         Renew with Confidence
                     </div>
                 </div>
@@ -68,27 +68,22 @@
 
             <!-- Desktop Nav Links -->
             <nav class="hidden md:flex items-center gap-6">
-                <a href="#home" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Home</a>
-                <a href="#about" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">About Us</a>
-                <a href="#services" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Services</a>
-                <a href="#process" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">How It Works</a>
-                <a href="#contact" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Contact Us</a>
-				<a href="${pageContext.request.contextPath}/api-console.jsp" class="text-sm font-bold text-[#2878C7] hover:text-[#202124] transition-colors">Web API</a>
+                <a href="#home" class="whitespace-nowrap text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Home</a>
+                <a href="#about" class="whitespace-nowrap text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">About Us</a>
+                <a href="#services" class="whitespace-nowrap text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Services</a>
+                <a href="#process" class="whitespace-nowrap text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">How It Works</a>
+                <a href="#contact" class="whitespace-nowrap text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Contact Us</a>
             </nav>
 
-            <!-- Desktop CTA Buttons -->
-            <div class="hidden md:flex items-center gap-2">
+            <!-- Desktop CTA Buttons (Customer Only) -->
+            <div class="hidden md:flex items-center gap-2.5 shrink-0">
                 <a href="${pageContext.request.contextPath}/login.jsp?tab=customer"
-                   class="px-4 py-2 text-sm font-semibold text-[#333333] bg-[#ECEDEF] rounded-xl hover:bg-[#F5D001]/30 transition-all">
+                   class="whitespace-nowrap px-4 py-2 text-sm font-semibold text-[#333333] bg-[#ECEDEF] rounded-xl hover:bg-[#F5D001]/30 transition-all">
                     Customer Login
                 </a>
                 <a href="${pageContext.request.contextPath}/register.jsp"
-                   class="px-4 py-2 text-sm font-bold text-[#202124] bg-[#F5D001] rounded-xl hover:bg-[#E0BD00] transition-all">
+                   class="whitespace-nowrap px-4 py-2 text-sm font-bold text-[#202124] bg-[#F5D001] rounded-xl hover:bg-[#E0BD00] transition-all">
                     Register Account
-                </a>
-                <a href="${pageContext.request.contextPath}/login.jsp?tab=admin"
-                   class="px-4 py-2 text-sm font-semibold text-white bg-[#202124] rounded-xl hover:bg-black transition-all">
-                    Admin Login
                 </a>
             </div>
 
@@ -100,14 +95,13 @@
             </button>
         </div>
 
-        <!-- Mobile Menu Drawer -->
+        <!-- Mobile Menu Drawer (Customer Only) -->
         <div id="mobileMenu" class="hidden md:hidden bg-white border-t border-[rgba(32,33,36,0.08)] px-6 py-4 space-y-3">
             <a href="#home" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">Home</a>
             <a href="#about" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">About Us</a>
             <a href="#services" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">Services</a>
             <a href="#process" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">How It Works</a>
             <a href="#contact" onclick="closeMobileMenu()" class="block text-sm font-medium text-[#6B7280] py-1">Contact Us</a>
-<a href="${pageContext.request.contextPath}/api-console.jsp" onclick="closeMobileMenu()" class="block text-sm font-bold text-[#2878C7] py-1">Web API</a>
             <div class="pt-3 border-t border-[rgba(32,33,36,0.08)] space-y-2">
                 <a href="${pageContext.request.contextPath}/login.jsp?tab=customer"
                    class="block text-center w-full py-2.5 bg-[#ECEDEF] text-[#333333] font-semibold rounded-xl text-sm">
@@ -116,10 +110,6 @@
                 <a href="${pageContext.request.contextPath}/register.jsp"
                    class="block text-center w-full py-2.5 bg-[#F5D001] text-[#202124] font-bold rounded-xl text-sm">
                     Register Account
-                </a>
-                <a href="${pageContext.request.contextPath}/login.jsp?tab=admin"
-                   class="block text-center w-full py-2.5 bg-[#202124] text-white font-semibold rounded-xl text-sm">
-                    Admin Login
                 </a>
             </div>
         </div>
@@ -406,12 +396,6 @@
                        class="block text-center w-full py-3 bg-white/10 text-white font-semibold rounded-xl hover:bg-white/15 transition-all text-sm border border-white/20">
                         Customer Login
                     </a>
-                    <div class="text-center pt-2">
-                        <a href="${pageContext.request.contextPath}/login.jsp?tab=admin"
-                           class="text-xs text-white/40 hover:text-white/70 transition-colors">
-                            Administrator? Click here to log in &rarr;
-                        </a>
-                    </div>
                 </div>
             </div>
         </div>
@@ -420,7 +404,7 @@
     <!-- ── Footer ── -->
     <footer id="contact" class="bg-[#202124] text-white py-12 px-6 scroll-mt-20">
         <div class="max-w-6xl mx-auto">
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-10 mb-10">
+            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8 lg:gap-10 mb-10">
                 <div>
                     <!-- EnsureDrive Logo (Dark Mode) -->
                     <div class="flex items-center gap-3">
@@ -462,8 +446,7 @@
                         <a href="#about" class="block text-sm text-white/60 hover:text-white transition-colors">About Us</a>
                         <a href="#services" class="block text-sm text-white/60 hover:text-white transition-colors">Services</a>
                         <a href="#process" class="block text-sm text-white/60 hover:text-white transition-colors">How It Works</a>
-                       <a href="#contact" class="block text-sm text-white/60 hover:text-white transition-colors">Contact Us</a>
-<a href="${pageContext.request.contextPath}/api-console.jsp" class="block text-sm text-[#F5D001] hover:text-white transition-colors font-semibold">Web API Console</a>
+                        <a href="#contact" class="block text-sm text-white/60 hover:text-white transition-colors">Contact Us</a>
                     </div>
                 </div>
 
@@ -482,6 +465,20 @@
                         </div>
                     </div>
                 </div>
+
+                <div>
+                    <div class="text-xs font-bold text-white/30 uppercase tracking-widest mb-4">Portal &amp; API</div>
+                    <div class="space-y-2">
+                        <a href="${pageContext.request.contextPath}/login.jsp?tab=admin"
+                           class="block text-xs text-white/35 hover:text-white/75 transition-colors">
+                            Admin Login
+                        </a>
+                        <a href="${pageContext.request.contextPath}/api-console.jsp"
+                           class="block text-xs text-white/35 hover:text-white/75 transition-colors">
+                            Web API Console
+                        </a>
+                    </div>
+                </div>
             </div>
 
             <div class="border-t border-white/[0.08] pt-6 flex items-center justify-between flex-wrap gap-3">
@@ -489,7 +486,6 @@
                 <div class="flex gap-4">
                     <a href="${pageContext.request.contextPath}/login.jsp?tab=customer" class="text-xs text-white/40 hover:text-white transition-colors">Customer Login</a>
                     <a href="${pageContext.request.contextPath}/register.jsp" class="text-xs text-white/40 hover:text-white transition-colors">Register</a>
-                    <a href="${pageContext.request.contextPath}/login.jsp?tab=admin" class="text-xs text-white/40 hover:text-white transition-colors">Admin Login</a>
                 </div>
             </div>
         </div>
