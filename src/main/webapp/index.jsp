@@ -404,7 +404,7 @@
     <!-- ── Footer ── -->
     <footer id="contact" class="bg-[#202124] text-white py-12 px-6 scroll-mt-20">
         <div class="max-w-6xl mx-auto">
-            <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-8 lg:gap-10 mb-10">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-10 mb-10">
                 <div>
                     <!-- EnsureDrive Logo (Dark Mode) -->
                     <div class="flex items-center gap-3">
@@ -465,27 +465,13 @@
                         </div>
                     </div>
                 </div>
-
-                <div>
-                    <div class="text-xs font-bold text-white/30 uppercase tracking-widest mb-4">Portal &amp; API</div>
-                    <div class="space-y-2">
-                        <a href="${pageContext.request.contextPath}/login.jsp?tab=admin"
-                           class="block text-xs text-white/35 hover:text-white/75 transition-colors">
-                            Admin Login
-                        </a>
-                        <a href="${pageContext.request.contextPath}/api-console.jsp"
-                           class="block text-xs text-white/35 hover:text-white/75 transition-colors">
-                            Web API Console
-                        </a>
-                    </div>
-                </div>
             </div>
 
             <div class="border-t border-white/[0.08] pt-6 flex items-center justify-between flex-wrap gap-3">
                 <p class="text-white/30 text-xs">&copy; 2026 EnsureDrive. All rights reserved.</p>
                 <div class="flex gap-4">
-                    <a href="${pageContext.request.contextPath}/login.jsp?tab=customer" class="text-xs text-white/40 hover:text-white transition-colors">Customer Login</a>
-                    <a href="${pageContext.request.contextPath}/register.jsp" class="text-xs text-white/40 hover:text-white transition-colors">Register</a>
+                    <a href="${pageContext.request.contextPath}/login.jsp?tab=admin" class="text-xs text-white/40 hover:text-white transition-colors whitespace-nowrap">Admin Login</a>
+                    <a href="${pageContext.request.contextPath}/api-console.jsp" class="text-xs text-white/40 hover:text-white transition-colors whitespace-nowrap">Web API Console</a>
                 </div>
             </div>
         </div>
