@@ -1,5 +1,15 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
 <%@ page import="java.util.List" %>
+<%!
+    public String escHtml(String val) {
+        if (val == null) return "";
+        return val.replace("&", "&amp;")
+                  .replace("<", "&lt;")
+                  .replace(">", "&gt;")
+                  .replace("\"", "&quot;")
+                  .replace("'", "&#39;");
+    }
+%>
 <%
     String step = (request.getAttribute("step") != null) ? request.getAttribute("step").toString() : "form";
     @SuppressWarnings("unchecked")
@@ -13,6 +23,24 @@
     String valAddress = request.getAttribute("address") != null ? request.getAttribute("address").toString() : "";
     String valEmail   = request.getAttribute("email") != null ? request.getAttribute("email").toString() : "";
     String valPhone   = request.getAttribute("phone") != null ? request.getAttribute("phone").toString() : "";
+
+    String socialEmail    = (session.getAttribute("socialEmail") != null) ? session.getAttribute("socialEmail").toString() : "";
+    String socialName     = (session.getAttribute("socialName") != null) ? session.getAttribute("socialName").toString() : "";
+    String socialProvider = (session.getAttribute("socialProvider") != null) ? session.getAttribute("socialProvider").toString() : "";
+
+    if (valName.isEmpty() && !socialName.isEmpty()) {
+        valName = socialName;
+    }
+    if (valEmail.isEmpty() && !socialEmail.isEmpty()) {
+        valEmail = socialEmail;
+    }
+    boolean fromSocial = !socialEmail.isEmpty() && !socialProvider.isEmpty();
+
+    if ("verify".equals(step)) {
+        session.removeAttribute("socialEmail");
+        session.removeAttribute("socialName");
+        session.removeAttribute("socialProvider");
+    }
 %>
 <!DOCTYPE html>
 <html lang="en">
@@ -48,12 +76,9 @@
 <body class="min-h-screen bg-[#F5F6F8]">
 
 <% if ("verify".equals(step)) { %>
-    <!-- ══════════════════════════════════════════════════════════════════════ -->
-    <!-- STEP 2: VERIFY YOUR EMAIL                                              -->
-    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <!-- STEP 2: VERIFY YOUR EMAIL -->
     <div id="stepVerify" class="min-h-screen bg-[#F5F6F8] flex items-center justify-center p-8">
         <div class="w-full max-w-sm">
-            <!-- EnsureDrive Logo -->
             <div class="mb-6 flex items-center gap-3">
                 <svg width="40" height="40" viewBox="0 0 40 40" fill="none" class="shrink-0">
                     <rect width="40" height="40" rx="11" fill="#F5D001" />
@@ -88,7 +113,7 @@
                 </div>
                 <h2 class="font-poppins text-xl font-bold text-[#333333] mb-2">Verify Your Email</h2>
                 <p class="text-[#6B7280] text-sm mb-2">Please verify your email address to activate your account.</p>
-                <p class="text-[#333333] font-semibold text-sm mb-1"><%= valEmail %></p>
+                <p class="text-[#333333] font-semibold text-sm mb-1"><%= escHtml(valEmail) %></p>
                 <p class="text-[#6B7280] text-xs mb-6">A verification link has been sent to your email address.</p>
 
                 <button type="button" onclick="completeVerification()"
@@ -104,9 +129,7 @@
         </div>
     </div>
 
-    <!-- ══════════════════════════════════════════════════════════════════════ -->
-    <!-- STEP 3: EMAIL VERIFIED! (Hidden until button clicked)                  -->
-    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <!-- STEP 3: EMAIL VERIFIED! -->
     <div id="stepVerified" class="hidden min-h-screen bg-[#F5F6F8] flex items-center justify-center p-8">
         <div class="w-full max-w-sm text-center">
             <div class="mb-6 flex items-center justify-center gap-3">
@@ -153,9 +176,7 @@
     </div>
 
 <% } else { %>
-    <!-- ══════════════════════════════════════════════════════════════════════ -->
-    <!-- STEP 1: CREATE ACCOUNT FORM                                            -->
-    <!-- ══════════════════════════════════════════════════════════════════════ -->
+    <!-- STEP 1: CREATE ACCOUNT FORM -->
     <div class="min-h-screen bg-[#F5F6F8] flex items-center justify-center py-10 px-6 sm:px-8">
 
         <!-- Discard Changes Confirmation Modal -->
@@ -211,6 +232,20 @@
             <h2 class="font-poppins text-2xl font-bold text-[#333333] mb-1">Create Account</h2>
             <p class="text-[#6B7280] text-sm mb-6">All fields are required to create your account</p>
 
+            <!-- Social / Email-First Verification Info Banner -->
+            <% if (fromSocial) { %>
+                <div class="mb-5 p-4 bg-blue-50 border border-blue-200 rounded-xl flex items-start gap-2.5">
+                    <i data-lucide="info" class="w-4 h-4 text-[#2878C7] shrink-0 mt-0.5"></i>
+                    <p class="text-xs text-blue-900 leading-relaxed">
+                        <% if ("Email".equalsIgnoreCase(socialProvider)) { %>
+                            No EnsureDrive account is linked to <strong><%= escHtml(socialEmail) %></strong>. Please complete the form below to create your account.
+                        <% } else { %>
+                            Your <strong><%= escHtml(socialProvider) %></strong> account (<strong><%= escHtml(socialEmail) %></strong>) has been verified! Please complete the remaining required profile details below to finish setting up your EnsureDrive account.
+                        <% } %>
+                    </p>
+                </div>
+            <% } %>
+
             <!-- Validation Errors Alert Banner -->
             <% if (errors != null && !errors.isEmpty()) { %>
                 <div class="mb-5 p-4 bg-red-50 border border-red-200 rounded-xl space-y-1">
@@ -219,12 +254,12 @@
                         <p class="text-sm text-red-700 font-bold">Please correct the following errors:</p>
                     </div>
                     <% for (String err : errors) { %>
-                        <p class="text-xs text-red-600 pl-6">&bull; <%= err %></p>
+                        <p class="text-xs text-red-600 pl-6">&bull; <%= escHtml(err) %></p>
                     <% } %>
                 </div>
             <% } %>
 
-            <!-- GlassCard Container -->
+            <!-- Form Container -->
             <div class="bg-white border border-[#E0E0E0] rounded-2xl shadow-sm p-6">
                 <form id="registerForm" action="${pageContext.request.contextPath}/RegisterServlet" method="post" class="space-y-5">
 
@@ -238,7 +273,7 @@
                                 <label for="nameInput" class="text-sm font-semibold text-[#333333] block mb-1.5">
                                     Full Name<span class="text-red-500 ml-0.5">*</span>
                                 </label>
-                                <input type="text" id="nameInput" name="name" value="<%= valName %>" required
+                                <input type="text" id="nameInput" name="name" value="<%= escHtml(valName) %>" required
                                        placeholder="Ahmad Razif bin Zulkifli"
                                        class="w-full px-4 py-3 bg-[#F5F6F8] border border-[#E0E0E0] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] transition" />
                             </div>
@@ -272,23 +307,23 @@
                                 </select>
                             </div>
 
-                            <!-- Dynamic Identification Number (Maps to IDENTITY_CARD_NUM) -->
+                            <!-- Dynamic Identification Number -->
                             <div id="idNumberWrapper" class="<%= valIdType.isEmpty() ? "hidden" : "" %>">
                                 <label id="idNumberLabel" for="idNumberInput" class="text-sm font-semibold text-[#333333] block mb-1.5">
                                     Identification Number<span class="text-red-500 ml-0.5">*</span>
                                 </label>
-                                <input type="text" id="idNumberInput" name="idNumber" value="<%= valIdNum %>" maxlength="20" required
+                                <input type="text" id="idNumberInput" name="idNumber" value="<%= escHtml(valIdNum) %>" maxlength="20" required
                                        oninput="handleIdNumberInput()"
                                        placeholder="030702-08-0875"
                                        class="w-full px-4 py-3 bg-[#F5F6F8] border border-[#E0E0E0] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] transition" />
                             </div>
 
-                            <!-- Age (Maps to CUSTOMER.AGE >= 18) -->
+                            <!-- Age -->
                             <div id="ageWrapper" class="<%= valIdType.isEmpty() ? "md:col-span-2" : "" %>">
                                 <label for="ageInput" class="text-sm font-semibold text-[#333333] block mb-1.5">
                                     Age (18 &amp; above)<span class="text-red-500 ml-0.5">*</span>
                                 </label>
-                                <input type="number" id="ageInput" name="age" value="<%= valAge %>" min="18" max="120" required
+                                <input type="number" id="ageInput" name="age" value="<%= escHtml(valAge) %>" min="18" max="120" required
                                        placeholder="e.g. 28"
                                        class="w-full px-4 py-3 bg-[#F5F6F8] border border-[#E0E0E0] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] transition" />
                             </div>
@@ -300,7 +335,7 @@
                                 </label>
                                 <textarea id="addressInput" name="address" rows="2" required
                                           placeholder="No. 12, Jalan Maju 3, Puchong, 47810 Selangor"
-                                          class="w-full px-4 py-3 bg-[#F5F6F8] border border-[rgba(32,33,36,0.12)] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] resize-none"><%= valAddress %></textarea>
+                                          class="w-full px-4 py-3 bg-[#F5F6F8] border border-[rgba(32,33,36,0.12)] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] resize-none"><%= escHtml(valAddress) %></textarea>
                             </div>
                         </div>
                     </div>
@@ -315,7 +350,7 @@
                                 <label for="emailInput" class="text-sm font-semibold text-[#333333] block mb-1.5">
                                     Email Address<span class="text-red-500 ml-0.5">*</span>
                                 </label>
-                                <input type="email" id="emailInput" name="email" value="<%= valEmail %>" required
+                                <input type="email" id="emailInput" name="email" value="<%= escHtml(valEmail) %>" required
                                        placeholder="you@example.com"
                                        class="w-full px-4 py-3 bg-[#F5F6F8] border border-[#E0E0E0] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] transition" />
                             </div>
@@ -325,7 +360,7 @@
                                 <label for="phoneInput" class="text-sm font-semibold text-[#333333] block mb-1.5">
                                     Phone Number<span class="text-red-500 ml-0.5">*</span>
                                 </label>
-                                <input type="tel" id="phoneInput" name="phone" value="<%= valPhone %>" maxlength="13" required
+                                <input type="tel" id="phoneInput" name="phone" value="<%= escHtml(valPhone) %>" maxlength="13" required
                                        oninput="formatPhoneInput()"
                                        placeholder="012-3456789"
                                        class="w-full px-4 py-3 bg-[#F5F6F8] border border-[#E0E0E0] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7] transition" />
@@ -367,7 +402,7 @@
                                 </div>
                             </div>
 
-                            <!-- Password Requirements Checklist (Reset Password style) -->
+                            <!-- Password Requirements Checklist -->
                             <div id="pwdRulesBox" class="md:col-span-2 rounded-xl bg-white border border-[#E0E0E0] p-3.5 space-y-1.5 text-xs">
                                 <p class="font-semibold text-[#333333] mb-1">Password requirements:</p>
                                 <p id="pwdRuleLen" class="text-[#6B7280]">&#9675; At least 8 characters</p>
@@ -408,7 +443,8 @@
             "Other": "Identification Number"
         };
 
-        function updateIdLabel(clearValue = true) {
+        function updateIdLabel(clearValue) {
+            if (typeof clearValue === 'undefined') clearValue = true;
             const idType = document.getElementById('idTypeSelect').value;
             const wrapper = document.getElementById('idNumberWrapper');
             const ageWrapper = document.getElementById('ageWrapper');
@@ -436,7 +472,6 @@
             return digits.slice(0, 6) + '-' + digits.slice(6, 8) + '-' + digits.slice(8);
         }
 
-        // Kira umur automatik jika MyKad dimasukkan (contoh: 030702-08-0875)
         function autoCalcAgeFromMyKad() {
             const idType = document.getElementById('idTypeSelect').value;
             const idVal = document.getElementById('idNumberInput').value.replace(/\D/g, '');
@@ -469,8 +504,6 @@
             const digits = phoneEl.value.replace(/\D/g, '').slice(0, 11);
             if (digits.length <= 3) {
                 phoneEl.value = digits;
-            } else if (digits.startsWith('011')) {
-                phoneEl.value = digits.slice(0, 3) + '-' + digits.slice(3);
             } else {
                 phoneEl.value = digits.slice(0, 3) + '-' + digits.slice(3);
             }
@@ -530,7 +563,7 @@
 
         function handleBack() {
             const fields = ['nameInput', 'genderSelect', 'idTypeSelect', 'idNumberInput', 'ageInput', 'addressInput', 'emailInput', 'phoneInput', 'passwordInput', 'confirmInput'];
-            const isDirty = fields.some(id => {
+            const isDirty = fields.some(function(id) {
                 const el = document.getElementById(id);
                 return el && el.value.trim() !== '';
             });
@@ -546,7 +579,6 @@
             document.getElementById('discardModal').classList.add('hidden');
         }
 
-        // Fungsi untuk langkah Verifikasi E-mel (Step 2 -> Step 3)
         let resendCount = 0;
         function resendEmail() {
             resendCount++;

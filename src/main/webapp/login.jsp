@@ -1,4 +1,24 @@
 <%@ page language="java" contentType="text/html; charset=UTF-8" pageEncoding="UTF-8"%>
+<%@ page import="com.ensuredrive.controller.SocialLoginServlet" %>
+<%!
+    public String escHtml(String val) {
+        if (val == null) return "";
+        return val.replace("&", "&amp;")
+                  .replace("<", "&lt;")
+                  .replace(">", "&gt;")
+                  .replace("\"", "&quot;")
+                  .replace("'", "&#39;");
+    }
+
+    public String escJs(String val) {
+        if (val == null) return "";
+        return val.replace("\\", "\\\\")
+                  .replace("'", "\\'")
+                  .replace("\"", "\\\"")
+                  .replace("\r", "")
+                  .replace("\n", "");
+    }
+%>
 <%
     String initialTab = request.getParameter("tab");
     if (initialTab == null || (!initialTab.equals("customer") && !initialTab.equals("admin"))) {
@@ -7,7 +27,14 @@
     }
     String errorMsg = (String) request.getAttribute("error");
     String successMsg = (String) request.getAttribute("success");
+    String infoMsg = (String) request.getAttribute("info");
     String prefillEmail = (request.getAttribute("email") != null) ? request.getAttribute("email").toString() : "";
+    boolean focusPassword = Boolean.TRUE.equals(request.getAttribute("focusPassword"));
+
+    String googleClientId = SocialLoginServlet.getGoogleClientId();
+    String facebookAppId = SocialLoginServlet.getFacebookAppId();
+    boolean googleEnabled = googleClientId != null && !googleClientId.isEmpty();
+    boolean facebookEnabled = facebookAppId != null && !facebookAppId.isEmpty();
 %>
 <!DOCTYPE html>
 <html lang="en">
@@ -26,6 +53,11 @@
 
     <!-- Lucide Icons CDN -->
     <script src="https://unpkg.com/lucide@latest"></script>
+
+    <% if (googleEnabled) { %>
+    <!-- Google Identity Services SDK -->
+    <script src="https://accounts.google.com/gsi/client" async defer></script>
+    <% } %>
 
     <style>
         html, body {
@@ -114,10 +146,10 @@
         </div>
     </div>
 
-    <!-- ── Right Panel (Login Form) ── -->
-    <div class="flex-1 flex items-center justify-center p-8">
-        <div class="w-full max-w-md">
-            <div class="mb-8">
+    <!-- ── Right Panel (Login Form & Social SSO) ── -->
+    <div class="flex-1 flex items-center justify-center p-8 overflow-y-auto">
+        <div class="w-full max-w-md my-auto">
+            <div class="mb-7">
                 <a href="${pageContext.request.contextPath}/index.jsp"
                    class="inline-flex items-center gap-1.5 text-xs text-[#6B7280] hover:text-[#333333] mb-4 transition-colors">
                     <i data-lucide="chevron-left" class="w-3.5 h-3.5"></i> Back to Home
@@ -172,16 +204,24 @@
             <% if (successMsg != null && !successMsg.isEmpty()) { %>
                 <div class="mb-4 p-3 bg-emerald-50 border border-emerald-200 rounded-xl flex items-start gap-2">
                     <i data-lucide="check-circle" class="w-4 h-4 text-emerald-600 shrink-0 mt-0.5"></i>
-                    <p class="text-sm text-emerald-700 font-medium"><%= successMsg %></p>
+                    <p class="text-sm text-emerald-700 font-medium"><%= escHtml(successMsg) %></p>
                 </div>
             <% } %>
 
-            <!-- Error Message from LoginServlet -->
+            <!-- Info Message (e.g. after Email-First lookup) -->
+            <% if (infoMsg != null && !infoMsg.isEmpty()) { %>
+                <div id="serverInfoBox" class="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-xl flex items-start gap-2">
+                    <i data-lucide="info" class="w-4 h-4 text-[#2878C7] shrink-0 mt-0.5"></i>
+                    <p class="text-sm text-blue-800 font-medium"><%= escHtml(infoMsg) %></p>
+                </div>
+            <% } %>
+
+            <!-- Error Message from LoginServlet / SocialLoginServlet -->
             <% if (errorMsg != null && !errorMsg.isEmpty()) { %>
                 <div id="serverErrorBox" class="mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2">
                     <i data-lucide="alert-circle" class="w-4 h-4 text-red-500 shrink-0 mt-0.5"></i>
                     <div>
-                        <p class="text-sm text-red-700"><%= errorMsg %></p>
+                        <p class="text-sm text-red-700"><%= escHtml(errorMsg) %></p>
                         <% if (errorMsg.contains("Account not found")) { %>
                             <a href="${pageContext.request.contextPath}/register.jsp"
                                class="inline-block mt-1.5 text-xs font-bold text-[#333333] underline">
@@ -192,13 +232,19 @@
                 </div>
             <% } %>
 
-            <!-- Login Form (POST to LoginServlet) -->
+            <!-- Client-Side Error Box (for Social Login SDK messages) -->
+            <div id="clientErrorBox" class="hidden mb-4 p-3 bg-red-50 border border-red-200 rounded-xl flex items-start gap-2">
+                <i data-lucide="alert-circle" class="w-4 h-4 text-red-500 shrink-0 mt-0.5"></i>
+                <p id="clientErrorText" class="text-sm text-red-700"></p>
+            </div>
+
+            <!-- Standard Login Form (POST to LoginServlet) -->
             <form action="${pageContext.request.contextPath}/LoginServlet" method="post" class="space-y-4">
-                <input type="hidden" name="role" id="roleInput" value="<%= initialTab %>" />
+                <input type="hidden" name="role" id="roleInput" value="<%= escHtml(initialTab) %>" />
 
                 <div>
                     <label for="emailInput" class="text-sm font-semibold text-[#333333] block mb-1.5">Email Address</label>
-                    <input type="email" id="emailInput" name="email" value="<%= prefillEmail %>" required
+                    <input type="email" id="emailInput" name="email" value="<%= escHtml(prefillEmail) %>" required
                            class="w-full px-4 py-3 bg-white border border-[rgba(32,33,36,0.12)] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7]"
                            placeholder="e.g. EnsureDrive@gmail.com" />
                 </div>
@@ -225,37 +271,167 @@
                 </button>
             </form>
 
-            <!-- Customer-only Links -->
+            <!-- Hidden Form for Social Sign-In Token Submission (POST to SocialLoginServlet) -->
+            <form id="socialLoginForm" action="${pageContext.request.contextPath}/SocialLoginServlet" method="post" class="hidden">
+                <input type="hidden" name="provider" id="socialProviderInput" value="" />
+                <input type="hidden" name="credential" id="socialCredentialInput" value="" />
+                <input type="hidden" name="email" id="socialEmailInput" value="" />
+            </form>
+
+            <!-- Customer-only Links & Social Login Options -->
             <div id="customerLinks">
-                <div class="mt-3 text-center">
+                <div class="mt-3 flex items-center justify-between text-xs">
                     <a href="${pageContext.request.contextPath}/forgot-password.jsp"
-                       class="text-sm text-[#2878C7] font-semibold hover:underline">
+                       class="text-[#2878C7] font-semibold hover:underline">
                         Forgot Password?
                     </a>
+                    <div>
+                        <span class="text-[#6B7280]">New here? </span>
+                        <a href="${pageContext.request.contextPath}/register.jsp"
+                           class="font-semibold text-[#333333] hover:underline">
+                            Register Account
+                        </a>
+                    </div>
                 </div>
 
+                <!-- Divider -->
+                <div class="my-6 flex items-center gap-3">
+                    <div class="flex-1 h-px bg-[rgba(32,33,36,0.12)]"></div>
+                    <span class="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wider">Or continue with</span>
+                    <div class="flex-1 h-px bg-[rgba(32,33,36,0.12)]"></div>
+                </div>
+
+                <!-- Social / SSO Buttons -->
+                <div class="space-y-3">
+                    <% if (googleEnabled) { %>
+                        <!-- Official Google Identity Services Button -->
+                        <div id="googleBtnContainer" class="w-full flex justify-center min-h-[44px]"></div>
+                    <% } else { %>
+                        <!-- Fallback styled button shown until GOOGLE_CLIENT_ID is configured -->
+                        <button type="button" onclick="handleGoogleFallback()"
+                                class="w-full py-3 px-4 bg-[#202124] hover:bg-black text-white font-semibold rounded-xl text-sm transition-all border border-[#333740] flex items-center justify-center gap-3">
+                            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                                <path fill="#EA4335" d="M12 5.04c1.64 0 3.11.56 4.27 1.66l3.2-3.2C17.54 1.69 14.97.6 12 .6 7.31.6 3.26 3.29 1.29 7.21l3.73 2.89C5.9 7.45 8.7 5.04 12 5.04z"/>
+                                <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58l3.71 2.88c2.16-2 3.71-4.95 3.71-8.7z"/>
+                                <path fill="#FBBC05" d="M5.02 14.1a7.17 7.17 0 0 1-.37-2.1c0-.73.13-1.44.37-2.1L1.29 7.01A11.4 11.4 0 0 0 .6 12c0 1.84.44 3.58 1.22 5.11l3.2-3.01z"/>
+                                <path fill="#34A853" d="M12 23.4c3.24 0 5.95-1.07 7.93-2.91l-3.71-2.88c-1.07.72-2.45 1.15-4.22 1.15-3.3 0-6.1-2.41-6.98-5.65l-3.73 2.89C3.26 20.71 7.31 23.4 12 23.4z"/>
+                            </svg>
+                            <span>Continue with Google</span>
+                        </button>
+                    <% } %>
+
+                    <!-- Facebook Sign-In Button -->
+                    <button type="button" onclick="handleFacebookLogin()"
+                            class="w-full py-3 px-4 bg-[#202124] hover:bg-black text-white font-semibold rounded-xl text-sm transition-all border border-[#333740] flex items-center justify-center gap-3">
+                        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+                            <circle cx="12" cy="12" r="11" fill="#1877F2"/>
+                            <path fill="#FFFFFF" d="M15.12 12.66l.44-2.89h-2.77V7.89c0-.79.39-1.56 1.63-1.56h1.26V3.87s-1.14-.2-2.24-.2c-2.28 0-3.77 1.38-3.77 3.89v2.21H7.14v2.89h2.53v6.99a10.1 10.1 0 0 0 3.12 0v-6.99h2.33z"/>
+                        </svg>
+                        <span>Continue with Facebook</span>
+                    </button>
+
+                    <!-- Email-First Continuation Button -->
+                    <button type="button" onclick="openEmailModal()"
+                            class="w-full py-3 px-4 bg-[#202124] hover:bg-black text-white font-semibold rounded-xl text-sm transition-all border border-[#333740] flex items-center justify-center gap-3">
+                        <i data-lucide="mail" class="w-[18px] h-[18px] text-white"></i>
+                        <span>Continue with email</span>
+                    </button>
+                </div>
+
+                <!-- Continue Another Way Toggle -->
                 <div class="mt-4 text-center">
-                    <span class="text-sm text-[#6B7280]">New to EnsureDrive? </span>
-                    <a href="${pageContext.request.contextPath}/register.jsp"
-                       class="text-sm font-semibold text-[#333333] hover:underline">
-                        Register Account
-                    </a>
-                </div>
+                    <button type="button" onclick="toggleOtherWays()"
+                            class="text-sm font-semibold text-[#333333] hover:text-[#2878C7] transition-colors">
+                        Continue another way
+                    </button>
 
-                <!-- Customer Demo Helper -->
-              
+                    <div id="otherWaysPanel" class="hidden mt-3 p-3.5 bg-white border border-[rgba(32,33,36,0.12)] rounded-xl text-left space-y-2 text-xs">
+                        <button type="button" onclick="focusStandardLogin()"
+                                class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[#F5F6F8] text-[#333333] font-medium">
+                            <i data-lucide="key-round" class="w-4 h-4 text-[#2878C7]"></i>
+                            <span>Sign in with Email &amp; Password</span>
+                        </button>
+                        <a href="${pageContext.request.contextPath}/register.jsp"
+                           class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[#F5F6F8] text-[#333333] font-medium">
+                            <i data-lucide="user-plus" class="w-4 h-4 text-emerald-600"></i>
+                            <span>Create a new EnsureDrive account</span>
+                        </a>
+                        <a href="${pageContext.request.contextPath}/forgot-password.jsp"
+                           class="w-full flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-[#F5F6F8] text-[#333333] font-medium">
+                            <i data-lucide="shield-question" class="w-4 h-4 text-amber-600"></i>
+                            <span>Reset forgotten password</span>
+                        </a>
+                    </div>
+                </div>
             </div>
 
-            <!-- Admin-only Demo Helper -->
-           
+            <!-- Admin-only Placeholder Container (prevents null DOM references) -->
+            <div id="adminLinks" class="hidden mt-4 text-center text-xs text-[#6B7280]">
+                Authorized EnsureDrive administrators and staff only.
+            </div>
+        </div>
+    </div>
 
+    <!-- ── Continue with Email Modal ── -->
+    <div id="emailModal" class="hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl border border-[rgba(32,33,36,0.1)] p-6 w-full max-w-sm">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="font-poppins text-lg font-bold text-[#202124]">Continue with email</h3>
+                <button type="button" onclick="closeEmailModal()" class="text-[#6B7280] hover:text-[#202124]">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <p class="text-xs text-[#6B7280] mb-4">
+                Enter your email address. If you already have an account, we will prompt you for your password; otherwise, we will guide you through registration.
+            </p>
+            <div class="space-y-3">
+                <div>
+                    <label for="modalEmailInput" class="text-xs font-semibold text-[#333333] block mb-1">Email Address</label>
+                    <input type="email" id="modalEmailInput" placeholder="you@example.com"
+                           class="w-full px-3.5 py-2.5 bg-[#F5F6F8] border border-[rgba(32,33,36,0.12)] rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-[#2878C7]" />
+                </div>
+                <p id="modalEmailError" class="hidden text-xs text-red-600 font-medium"></p>
+                <div class="flex gap-2 pt-1">
+                    <button type="button" onclick="closeEmailModal()"
+                            class="flex-1 py-2.5 bg-[#ECEDEF] text-[#333333] font-semibold rounded-xl text-sm hover:bg-[#E0E0E0]">
+                        Cancel
+                    </button>
+                    <button type="button" onclick="submitEmailContinue()"
+                            class="flex-1 py-2.5 bg-[#F5D001] text-[#202124] font-bold rounded-xl text-sm hover:bg-[#E0BD00]">
+                        Continue
+                    </button>
+                </div>
+            </div>
         </div>
     </div>
 
     <script>
         lucide.createIcons();
 
-        function switchTab(role, clearInputs = true) {
+        const GOOGLE_CLIENT_ID = '<%= escJs(googleClientId) %>';
+        const FACEBOOK_APP_ID = '<%= escJs(facebookAppId) %>';
+        const GOOGLE_ENABLED = <%= googleEnabled %>;
+        const FACEBOOK_ENABLED = <%= facebookEnabled %>;
+        const SHOULD_FOCUS_PASSWORD = <%= focusPassword %>;
+
+        function showClientError(msg) {
+            const box = document.getElementById('clientErrorBox');
+            const text = document.getElementById('clientErrorText');
+            const serverErr = document.getElementById('serverErrorBox');
+            if (serverErr) serverErr.classList.add('hidden');
+            text.textContent = msg;
+            box.classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function hideClientError() {
+            const box = document.getElementById('clientErrorBox');
+            if (box) box.classList.add('hidden');
+        }
+
+        function switchTab(role, clearInputs) {
+            if (typeof clearInputs === 'undefined') clearInputs = true;
+
             const roleInput = document.getElementById('roleInput');
             const tabCustomer = document.getElementById('tabCustomer');
             const tabAdmin = document.getElementById('tabAdmin');
@@ -269,15 +445,15 @@
             if (role === 'admin') {
                 tabAdmin.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all bg-white text-[#333333] shadow-sm";
                 tabCustomer.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all text-[#6B7280]";
-                customerLinks.classList.add('hidden');
-                adminLinks.classList.remove('hidden');
+                if (customerLinks) customerLinks.classList.add('hidden');
+                if (adminLinks) adminLinks.classList.remove('hidden');
                 emailInput.placeholder = "Administrator email";
                 passwordInput.placeholder = "Administrator password";
             } else {
                 tabCustomer.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all bg-white text-[#333333] shadow-sm";
                 tabAdmin.className = "flex-1 py-2 rounded-lg text-sm font-semibold transition-all text-[#6B7280]";
-                adminLinks.classList.add('hidden');
-                customerLinks.classList.remove('hidden');
+                if (adminLinks) adminLinks.classList.add('hidden');
+                if (customerLinks) customerLinks.classList.remove('hidden');
                 emailInput.placeholder = "e.g. EnsureDrive@gmail.com";
                 passwordInput.placeholder = "Enter your password";
             }
@@ -285,8 +461,11 @@
             if (clearInputs) {
                 emailInput.value = "";
                 passwordInput.value = "";
+                hideClientError();
                 const errBox = document.getElementById('serverErrorBox');
+                const infoBox = document.getElementById('serverInfoBox');
                 if (errBox) errBox.classList.add('hidden');
+                if (infoBox) infoBox.classList.add('hidden');
             }
         }
 
@@ -306,27 +485,157 @@
             }
         }
 
-        function toggleAdminCreds() {
-            const box = document.getElementById('adminCredsBox');
-            const txt = document.getElementById('adminCredsToggleText');
-            const isHidden = box.classList.contains('hidden');
+        // Google Identity Services Callback
+        function handleGoogleCredentialResponse(response) {
+            if (!response || !response.credential) {
+                showClientError("Google authentication failed: No credential received.");
+                return;
+            }
+            document.getElementById('socialProviderInput').value = 'google';
+            document.getElementById('socialCredentialInput').value = response.credential;
+            document.getElementById('socialEmailInput').value = '';
+            document.getElementById('socialLoginForm').submit();
+        }
 
-            if (isHidden) {
-                box.classList.remove('hidden');
-                txt.textContent = "Hide demo administrator credentials";
-            } else {
-                box.classList.add('hidden');
-                txt.textContent = "Show demo administrator credentials";
+        function initGoogleButton() {
+            if (!GOOGLE_ENABLED) return;
+            if (!window.google || !google.accounts || !google.accounts.id) {
+                setTimeout(initGoogleButton, 250);
+                return;
+            }
+            try {
+                google.accounts.id.initialize({
+                    client_id: GOOGLE_CLIENT_ID,
+                    callback: handleGoogleCredentialResponse,
+                    auto_select: false
+                });
+                const container = document.getElementById('googleBtnContainer');
+                if (container) {
+                    const width = Math.min(400, container.parentElement.offsetWidth || 380);
+                    google.accounts.id.renderButton(container, {
+                        type: 'standard',
+                        theme: 'filled_black',
+                        size: 'large',
+                        text: 'continue_with',
+                        shape: 'rectangular',
+                        logo_alignment: 'left',
+                        width: width
+                    });
+                }
+            } catch (err) {
+                showClientError("Failed to initialize Google Sign-In: " + err.message);
             }
         }
 
-        function fillCredential(inputId, value) {
-            document.getElementById(inputId).value = value;
+        function handleGoogleFallback() {
+            showClientError("Google Sign-In is not configured yet. Please set the GOOGLE_CLIENT_ID environment variable on the server or sign in with your email and password.");
         }
 
-        // Tetapkan tab awal berdasarkan parameter ?tab=customer atau ?tab=admin
+        // Facebook SDK Initialization & Sign-In
+        window.fbAsyncInit = function() {
+            if (!FACEBOOK_ENABLED || !window.FB) return;
+            FB.init({
+                appId: FACEBOOK_APP_ID,
+                cookie: false,
+                xfbml: false,
+                version: 'v21.0'
+            });
+        };
+
+        if (FACEBOOK_ENABLED) {
+            (function(d, s, id) {
+                var js, fjs = d.getElementsByTagName(s)[0];
+                if (d.getElementById(id)) return;
+                js = d.createElement(s);
+                js.id = id;
+                js.src = "https://connect.facebook.net/en_US/sdk.js";
+                fjs.parentNode.insertBefore(js, fjs);
+            }(document, 'script', 'facebook-jssdk'));
+        }
+
+        function handleFacebookLogin() {
+            hideClientError();
+            if (!FACEBOOK_ENABLED) {
+                showClientError("Facebook Sign-In is not configured yet. Please set the FACEBOOK_APP_ID environment variable on the server or sign in with your email and password.");
+                return;
+            }
+            if (!window.FB) {
+                showClientError("Facebook SDK is still loading or blocked by your browser. Please try again.");
+                return;
+            }
+            FB.login(function(response) {
+                if (response && response.authResponse && response.authResponse.accessToken) {
+                    document.getElementById('socialProviderInput').value = 'facebook';
+                    document.getElementById('socialCredentialInput').value = response.authResponse.accessToken;
+                    document.getElementById('socialEmailInput').value = '';
+                    document.getElementById('socialLoginForm').submit();
+                } else {
+                    showClientError("Facebook Sign-In was cancelled or failed. Please try again.");
+                }
+            }, { scope: 'public_profile,email' });
+        }
+
+        // Email-First Modal Handlers
+        function openEmailModal() {
+            hideClientError();
+            document.getElementById('modalEmailError').classList.add('hidden');
+            const currentEmail = document.getElementById('emailInput').value.trim();
+            document.getElementById('modalEmailInput').value = currentEmail;
+            document.getElementById('emailModal').classList.remove('hidden');
+            setTimeout(function() {
+                document.getElementById('modalEmailInput').focus();
+            }, 50);
+        }
+
+        function closeEmailModal() {
+            document.getElementById('emailModal').classList.add('hidden');
+        }
+
+        function submitEmailContinue() {
+            const emailVal = document.getElementById('modalEmailInput').value.trim();
+            const errEl = document.getElementById('modalEmailError');
+            const emailRegex = /^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$/;
+
+            if (!emailRegex.test(emailVal)) {
+                errEl.textContent = "Please enter a valid email address.";
+                errEl.classList.remove('hidden');
+                return;
+            }
+
+            errEl.classList.add('hidden');
+            document.getElementById('socialProviderInput').value = 'email';
+            document.getElementById('socialCredentialInput').value = '';
+            document.getElementById('socialEmailInput').value = emailVal;
+            document.getElementById('socialLoginForm').submit();
+        }
+
+        function toggleOtherWays() {
+            document.getElementById('otherWaysPanel').classList.toggle('hidden');
+        }
+
+        function focusStandardLogin() {
+            document.getElementById('otherWaysPanel').classList.add('hidden');
+            document.getElementById('emailInput').focus();
+        }
+
         window.addEventListener('DOMContentLoaded', function() {
-            switchTab('<%= initialTab %>', false);
+            switchTab('<%= escJs(initialTab) %>', false);
+            if (GOOGLE_ENABLED) {
+                initGoogleButton();
+            }
+            if (SHOULD_FOCUS_PASSWORD) {
+                const pwdEl = document.getElementById('passwordInput');
+                if (pwdEl) pwdEl.focus();
+            }
+            const modalInput = document.getElementById('modalEmailInput');
+            if (modalInput) {
+                modalInput.addEventListener('keydown', function(e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        submitEmailContinue();
+                    }
+                });
+            }
         });
     </script>
 </body>

@@ -11,6 +11,9 @@ import com.ensuredrive.util.DBConnection;
 public class CustomerDAO {
 
     public boolean emailExists(String email) throws SQLException {
+        if (email == null || email.trim().isEmpty()) {
+            return false;
+        }
         String sql = "SELECT 1 FROM CUSTOMER WHERE LOWER(EMAIL) = LOWER(?)";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -22,6 +25,9 @@ public class CustomerDAO {
     }
 
     public boolean icExists(String icNum) throws SQLException {
+        if (icNum == null || icNum.trim().isEmpty()) {
+            return false;
+        }
         String sql = "SELECT 1 FROM CUSTOMER WHERE UPPER(TRIM(IDENTITY_CARD_NUM)) = UPPER(TRIM(?))";
         try (Connection conn = DBConnection.getConnection();
              PreparedStatement ps = conn.prepareStatement(sql)) {
@@ -30,6 +36,24 @@ public class CustomerDAO {
                 return rs.next();
             }
         }
+    }
+
+    public Customer findByEmail(String email) throws SQLException {
+        if (email == null || email.trim().isEmpty()) {
+            return null;
+        }
+        String sql = "SELECT CUSTOMER_ID, NAME, IDENTITY_CARD_NUM, AGE, EMAIL, PHONE_NUM, PASSWORD, ADDRESS " +
+                     "FROM CUSTOMER WHERE LOWER(EMAIL) = LOWER(?)";
+        try (Connection conn = DBConnection.getConnection();
+             PreparedStatement ps = conn.prepareStatement(sql)) {
+            ps.setString(1, email.trim());
+            try (ResultSet rs = ps.executeQuery()) {
+                if (rs.next()) {
+                    return mapCustomer(rs);
+                }
+            }
+        }
+        return null;
     }
 
     public boolean registerCustomer(Customer customer) throws SQLException {
@@ -52,7 +76,7 @@ public class CustomerDAO {
             return ps.executeUpdate() > 0;
         }
     }
-    
+
     public boolean updatePassword(String email, String newPassword) throws SQLException {
         String sql = "UPDATE CUSTOMER SET PASSWORD = ? WHERE LOWER(EMAIL) = LOWER(?)";
         try (Connection conn = DBConnection.getConnection();
@@ -64,6 +88,9 @@ public class CustomerDAO {
     }
 
     public Customer authenticate(String email, String password) throws SQLException {
+        if (email == null || password == null) {
+            return null;
+        }
         String sql = "SELECT CUSTOMER_ID, NAME, IDENTITY_CARD_NUM, AGE, EMAIL, PHONE_NUM, PASSWORD, ADDRESS " +
                      "FROM CUSTOMER WHERE LOWER(EMAIL) = LOWER(?) AND PASSWORD = ?";
         try (Connection conn = DBConnection.getConnection();
@@ -72,23 +99,13 @@ public class CustomerDAO {
             ps.setString(2, password);
             try (ResultSet rs = ps.executeQuery()) {
                 if (rs.next()) {
-                    Customer c = new Customer();
-                    c.setCustomerId(rs.getInt("CUSTOMER_ID"));
-                    c.setName(rs.getString("NAME"));
-                    c.setIdentityCardNum(rs.getString("IDENTITY_CARD_NUM"));
-                    int age = rs.getInt("AGE");
-                    c.setAge(rs.wasNull() ? null : age);
-                    c.setEmail(rs.getString("EMAIL"));
-                    c.setPhoneNum(rs.getString("PHONE_NUM"));
-                    c.setPassword(rs.getString("PASSWORD"));
-                    c.setAddress(rs.getString("ADDRESS"));
-                    return c;
+                    return mapCustomer(rs);
                 }
             }
         }
         return null;
     }
-    
+
     public boolean emailExistsForOther(String email, int customerId) throws SQLException {
         String sql = "SELECT 1 FROM CUSTOMER WHERE LOWER(EMAIL) = LOWER(?) AND CUSTOMER_ID <> ?";
         try (Connection conn = DBConnection.getConnection();
@@ -184,5 +201,19 @@ public class CustomerDAO {
                 conn.close();
             }
         }
+    }
+
+    private Customer mapCustomer(ResultSet rs) throws SQLException {
+        Customer c = new Customer();
+        c.setCustomerId(rs.getInt("CUSTOMER_ID"));
+        c.setName(rs.getString("NAME"));
+        c.setIdentityCardNum(rs.getString("IDENTITY_CARD_NUM"));
+        int age = rs.getInt("AGE");
+        c.setAge(rs.wasNull() ? null : age);
+        c.setEmail(rs.getString("EMAIL"));
+        c.setPhoneNum(rs.getString("PHONE_NUM"));
+        c.setPassword(rs.getString("PASSWORD"));
+        c.setAddress(rs.getString("ADDRESS"));
+        return c;
     }
 }
