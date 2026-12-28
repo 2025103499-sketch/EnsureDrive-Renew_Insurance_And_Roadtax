@@ -87,6 +87,7 @@
     </nav>
 
     <!-- User Footer & Logout Button (With Confirmation) -->
+    <!-- User Footer -->
     <div class="border-t border-white/[0.08] p-2.5">
         <div id="sbFooterRow" class="flex items-center gap-2.5">
             <div title="<%= sbUserName %>" class="w-9 h-9 bg-[#F5D001] rounded-full flex items-center justify-center text-[#202124] font-bold text-sm shrink-0">
@@ -96,10 +97,6 @@
                 <div class="text-white text-xs font-semibold truncate"><%= sbUserName %></div>
                 <div class="text-white/40 text-[10px] truncate"><%= sbUserEmail %></div>
             </div>
-            <button type="button" onclick="openCustomerLogoutModal()" title="Sign Out" aria-label="Sign Out"
-                    class="w-9 h-9 rounded-xl flex items-center justify-center bg-red-500/15 text-red-400 hover:bg-red-500 hover:text-white transition-colors shrink-0">
-                <i data-lucide="log-out" class="w-4 h-4"></i>
-            </button>
         </div>
     </div>
 </aside>

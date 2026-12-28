@@ -406,6 +406,18 @@
                 <div class="text-[10px] font-semibold text-[#6B7280] uppercase"><%= escTopbarHtml(displayRole) %></div>
             </div>
         </div>
+
+        <!-- Subtle Divider for Visual Separation (Error Prevention) -->
+        <div class="h-6 w-px bg-[#E5E7EB]" aria-hidden="true"></div>
+
+        <!-- Top-Right Log Out Button (HCI: Visibility, Consistency & Confirmation) -->
+        <button type="button"
+                onclick="<%= isAdminUser ? "openAdminLogoutModal()" : "openCustomerLogoutModal()" %>"
+                title="Log Out" aria-label="Log Out"
+                class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-red-600 bg-red-50 border border-red-200/80 hover:bg-red-600 hover:text-white hover:border-red-600 transition-colors shrink-0">
+            <i data-lucide="log-out" class="w-4 h-4 shrink-0"></i>
+            <span class="hidden sm:inline">Log Out</span>
+        </button>
     </div>
 </header>
 

@@ -77,7 +77,8 @@
         </a>
     </nav>
 
-    <!-- Logout Footer (With Confirmation) -->
+ 
+<!-- Logout Footer (With Confirmation) -->
     <div class="p-2.5 border-t border-white/10">
         <button type="button" onclick="openAdminLogoutModal()" title="Sign Out"
                 class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium bg-red-500/15 text-red-400 hover:bg-red-500 hover:text-white transition-colors">
