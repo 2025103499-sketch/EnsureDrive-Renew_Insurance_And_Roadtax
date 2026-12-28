@@ -6,6 +6,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EnsureDrive - Web API Console</title>
     <meta name="description" content="Interactive RESTful Web API Console for EnsureDrive Insurance & Roadtax Renewal System." />
+    <link rel="icon" type="image/svg+xml" href="${pageContext.request.contextPath}/assets/favicon.svg" />
 
     <!-- Google Fonts: Poppins, Inter & DM Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -33,7 +34,6 @@
             font-family: 'DM Mono', monospace;
         }
     </style>
-    <link rel="icon" type="image/svg+xml" href="${pageContext.request.contextPath}/assets/favicon.svg" />
 </head>
 <body class="min-h-screen bg-[#F5F6F8] flex flex-col">
 
@@ -42,7 +42,7 @@
         <div class="max-w-7xl mx-auto px-6 py-3 flex items-center justify-between gap-4">
 
             <!-- EnsureDrive Logo -->
-            <a href="${pageContext.request.contextPath}/index.jsp" class="flex items-center gap-3">
+            <a href="${pageContext.request.contextPath}/admin/dashboard.jsp" class="flex items-center gap-3">
                 <svg width="40" height="40" viewBox="0 0 40 40" fill="none" class="shrink-0">
                     <rect width="40" height="40" rx="11" fill="#F5D001" />
                     <path d="M4 28 L4 22 Q4 20 6.5 20 L10 20 L13.5 14.5 Q15 12.5 18 12.5 L24 12.5 Q27 12.5 28.5 14.5 L31 20 L35 20 Q37 20 37 22 L37 28 Z" fill="#202124" />
@@ -72,7 +72,7 @@
 
             <!-- Desktop Nav Links -->
             <nav class="hidden md:flex items-center gap-6">
-                <a href="${pageContext.request.contextPath}/index.jsp" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Home</a>
+                <a href="${pageContext.request.contextPath}/admin/dashboard.jsp" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Dashboard</a>
                 <button type="button" onclick="selectModule('customers')" id="nav-customers" class="text-sm font-bold text-[#202124] transition-colors">Customer API</button>
                 <button type="button" onclick="selectModule('vehicles')" id="nav-vehicles" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Vehicle API</button>
                 <button type="button" onclick="selectModule('renewals')" id="nav-renewals" class="text-sm font-medium text-[#6B7280] hover:text-[#333333] transition-colors">Renewal API</button>
@@ -80,13 +80,10 @@
 
             <!-- Desktop CTA Buttons -->
             <div class="hidden md:flex items-center gap-2">
-                <a href="${pageContext.request.contextPath}/index.jsp"
-                   class="px-4 py-2 text-sm font-semibold text-[#333333] bg-[#ECEDEF] rounded-xl hover:bg-[#F5D001]/30 transition-all">
-                    Back to Home
-                </a>
-                <a href="${pageContext.request.contextPath}/login.jsp?tab=admin"
-                   class="px-4 py-2 text-sm font-semibold text-white bg-[#202124] rounded-xl hover:bg-black transition-all">
-                    Admin Portal
+                <a href="${pageContext.request.contextPath}/admin/dashboard.jsp"
+                   class="px-4 py-2 text-sm font-semibold text-white bg-[#202124] rounded-xl hover:bg-black transition-all inline-flex items-center gap-2">
+                    <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    <span>Back to Dashboard</span>
                 </a>
             </div>
         </div>
@@ -258,7 +255,7 @@
         <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
             <p class="text-white/40 text-xs">&copy; 2026 EnsureDrive. REST API Interactive Console.</p>
             <div class="flex gap-5 text-xs">
-                <a href="${pageContext.request.contextPath}/index.jsp" class="text-white/60 hover:text-white transition-colors">Home</a>
+                <a href="${pageContext.request.contextPath}/admin/dashboard.jsp" class="text-white/60 hover:text-white transition-colors">Dashboard</a>
                 <a href="${pageContext.request.contextPath}/api/customers" target="_blank" class="text-white/60 hover:text-[#F5D001] transition-colors">/api/customers</a>
                 <a href="${pageContext.request.contextPath}/api/vehicles" target="_blank" class="text-white/60 hover:text-[#F5D001] transition-colors">/api/vehicles</a>
                 <a href="${pageContext.request.contextPath}/api/renewals" target="_blank" class="text-white/60 hover:text-[#F5D001] transition-colors">/api/renewals</a>
