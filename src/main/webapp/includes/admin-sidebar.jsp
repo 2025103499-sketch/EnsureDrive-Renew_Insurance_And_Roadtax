@@ -64,6 +64,12 @@
             <span class="sidebar-label truncate">Notifications</span>
         </a>
 
+        <a href="<%= ctx %>/api-console.jsp" title="Web API Console"
+           class="admin-nav-item flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-colors <%= "api-console".equals(activePage) ? "bg-[#F5D001] text-[#202124] font-bold" : "text-gray-300 hover:bg-white/10 hover:text-white" %>">
+            <i data-lucide="terminal" class="w-[18px] h-[18px] shrink-0"></i>
+            <span class="sidebar-label truncate">Web API Console</span>
+        </a>
+
         <a href="<%= ctx %>/admin/profile.jsp" title="Profile"
            class="admin-nav-item flex items-center gap-3 px-3 py-2.5 rounded-xl font-medium transition-colors <%= "profile".equals(activePage) ? "bg-[#F5D001] text-[#202124] font-bold" : "text-gray-300 hover:bg-white/10 hover:text-white" %>">
             <i data-lucide="user-cog" class="w-[18px] h-[18px] shrink-0"></i>
@@ -115,6 +121,9 @@
             </a>
             <a href="<%= ctx %>/admin/notification.jsp" class="flex items-center gap-3 px-3 py-2.5 rounded-xl <%= "notifications".equals(activePage) ? "bg-[#F5D001] text-[#202124] font-bold" : "text-gray-300 hover:bg-white/10" %>">
                 <i data-lucide="bell" class="w-4 h-4"></i> Notifications
+            </a>
+            <a href="<%= ctx %>/api-console.jsp" class="flex items-center gap-3 px-3 py-2.5 rounded-xl <%= "api-console".equals(activePage) ? "bg-[#F5D001] text-[#202124] font-bold" : "text-gray-300 hover:bg-white/10" %>">
+                <i data-lucide="terminal" class="w-4 h-4"></i> Web API Console
             </a>
             <a href="<%= ctx %>/admin/profile.jsp" class="flex items-center gap-3 px-3 py-2.5 rounded-xl <%= "profile".equals(activePage) ? "bg-[#F5D001] text-[#202124] font-bold" : "text-gray-300 hover:bg-white/10" %>">
                 <i data-lucide="user-cog" class="w-4 h-4"></i> Profile

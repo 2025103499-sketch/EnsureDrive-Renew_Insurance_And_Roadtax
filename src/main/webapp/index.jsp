@@ -469,10 +469,6 @@
 
             <div class="border-t border-white/[0.08] pt-6 flex items-center justify-between flex-wrap gap-3">
                 <p class="text-white/30 text-xs">&copy; 2026 EnsureDrive. All rights reserved.</p>
-                <div class="flex gap-4">
-                    <a href="${pageContext.request.contextPath}/login.jsp?tab=admin" class="text-xs text-white/40 hover:text-white transition-colors whitespace-nowrap">Admin Login</a>
-                    <a href="${pageContext.request.contextPath}/api-console.jsp" class="text-xs text-white/40 hover:text-white transition-colors whitespace-nowrap">Web API Console</a>
-                </div>
             </div>
         </div>
     </footer>
