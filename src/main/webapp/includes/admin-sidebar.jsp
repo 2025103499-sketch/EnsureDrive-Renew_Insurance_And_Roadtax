@@ -76,16 +76,6 @@
             <span class="sidebar-label truncate">Profile</span>
         </a>
     </nav>
-
- 
-<!-- Logout Footer (With Confirmation) -->
-    <div class="p-2.5 border-t border-white/10">
-        <button type="button" onclick="openAdminLogoutModal()" title="Sign Out"
-                class="admin-nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium bg-red-500/15 text-red-400 hover:bg-red-500 hover:text-white transition-colors">
-            <i data-lucide="log-out" class="w-[18px] h-[18px] shrink-0"></i>
-            <span class="sidebar-label truncate">Sign Out</span>
-        </button>
-    </div>
 </aside>
 
 <!-- Mobile Navigation Drawer -->
@@ -131,7 +121,12 @@
             </a>
         </nav>
 
-      
+        <div class="p-3 border-t border-white/10">
+            <button type="button" onclick="if(typeof closeMobileNav === 'function') closeMobileNav(); openAdminLogoutModal();"
+                    class="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-red-400 hover:bg-red-500/10 transition-colors">
+                <i data-lucide="log-out" class="w-4 h-4"></i> Sign Out
+            </button>
+        </div>
     </div>
 </div>
 
