@@ -227,11 +227,11 @@
                                 <% } %>
 
                                 <% if (!n.isReminder() && n.getRenewalId() != null) { %>
-                                    <!-- UPDATED: Deep-link terus ke kad permohonan spesifik di tracker.jsp -->
-                                    <a href="${pageContext.request.contextPath}/customer/tracker.jsp?id=<%= n.getRenewalId() %>"
-                                       class="flex items-center gap-2 px-5 py-2.5 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl text-sm transition-all shadow-sm hover:shadow-md">
+                                    <!-- POST melalui NotificationServlet supaya ?id= tidak dipaparkan di URL -->
+                                    <button type="button" onclick="trackRenewal(<%= n.getRenewalId() %>, <%= nid %>)"
+                                            class="flex items-center gap-2 px-5 py-2.5 bg-blue-500 hover:bg-blue-600 text-white font-bold rounded-xl text-sm transition-all shadow-sm hover:shadow-md">
                                         <i data-lucide="activity" class="w-4 h-4"></i> Track Renewal Status
-                                    </a>
+                                    </button>
                                 <% } %>
 
                                 <% if (n.isReminder()) { %>
@@ -439,6 +439,13 @@
 
         function proceedToPayment(renewalId, notifId) {
             document.getElementById('notifFormAction').value = "proceedPayment";
+            document.getElementById('notifFormIds').value = notifId;
+            document.getElementById('notifFormRenewalId').value = renewalId;
+            document.getElementById('notifActionForm').submit();
+        }
+
+        function trackRenewal(renewalId, notifId) {
+            document.getElementById('notifFormAction').value = "trackRenewal";
             document.getElementById('notifFormIds').value = notifId;
             document.getElementById('notifFormRenewalId').value = renewalId;
             document.getElementById('notifActionForm').submit();

@@ -993,6 +993,10 @@
         }
 
         window.addEventListener("DOMContentLoaded", async () => {
+            // Visually hides /api-console.jsp from the browser address bar
+            if (window.location.pathname.endsWith("/api-console.jsp")) {
+                window.history.replaceState({}, document.title, CONTEXT_PATH + "/");
+            }
             lucide.createIcons();
             document.getElementById("active-server-url").textContent = window.location.origin + CONTEXT_PATH;
             await preloadDropdownData();
