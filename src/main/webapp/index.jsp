@@ -30,6 +30,7 @@
             font-family: 'Poppins', sans-serif;
         }
     </style>
+    <link rel="icon" type="image/svg+xml" href="${pageContext.request.contextPath}/assets/favicon.svg" />
 </head>
 <body id="home" class="min-h-screen bg-[#F5F6F8]">
 

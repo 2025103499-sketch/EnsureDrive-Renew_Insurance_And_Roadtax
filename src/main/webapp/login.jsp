@@ -77,6 +77,7 @@
             font-family: 'DM Mono', monospace;
         }
     </style>
+    <link rel="icon" type="image/svg+xml" href="${pageContext.request.contextPath}/assets/favicon.svg" />
 </head>
 <body class="min-h-screen bg-[#F5F6F8] flex">
 
