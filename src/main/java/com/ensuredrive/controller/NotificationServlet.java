@@ -51,10 +51,38 @@ public class NotificationServlet extends HttpServlet {
             } else if ("delete".equalsIgnoreCase(action)) {
                 notifDAO.deleteNotifications(ids, customer.getCustomerId());
             } else if ("proceedPayment".equalsIgnoreCase(action)) {
-                notifDAO.markAsRead(ids, customer.getCustomerId());
-                String renewalId = request.getParameter("renewalId");
-                response.sendRedirect(request.getContextPath() + "/customer/payment.jsp"
-                        + (renewalId != null && !renewalId.isEmpty() ? "?renewalId=" + renewalId : ""));
+                if (!ids.isEmpty()) {
+                    notifDAO.markAsRead(ids, customer.getCustomerId());
+                }
+                session.removeAttribute("paymentRenewalId");
+                session.removeAttribute("paymentReceiptActive");
+                session.removeAttribute("paymentReceiptRenewalId");
+                session.removeAttribute("paymentInvalidReq");
+                String renewalIdStr = request.getParameter("renewalId");
+                if (renewalIdStr != null && !renewalIdStr.trim().isEmpty()) {
+                    try {
+                        int renewalId = Integer.parseInt(renewalIdStr.trim());
+                        if (renewalId > 0) {
+                            session.setAttribute("paymentRenewalId", Integer.valueOf(renewalId));
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+                response.sendRedirect(request.getContextPath() + "/customer/payment.jsp");
+                return;
+            } else if ("trackRenewal".equalsIgnoreCase(action)) {
+                if (!ids.isEmpty()) {
+                    notifDAO.markAsRead(ids, customer.getCustomerId());
+                }
+                String renewalIdStr = request.getParameter("renewalId");
+                if (renewalIdStr != null && !renewalIdStr.trim().isEmpty()) {
+                    try {
+                        int renewalId = Integer.parseInt(renewalIdStr.trim());
+                        if (renewalId > 0) {
+                            session.setAttribute("trackerHighlightId", Integer.valueOf(renewalId));
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+                response.sendRedirect(request.getContextPath() + "/customer/tracker.jsp");
                 return;
             }
         } catch (SQLException e) {

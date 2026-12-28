@@ -231,7 +231,7 @@ public class EmailService {
                 "Your renewal request is now Pending Review.",
                 bodyHtml,
                 "Track Application Status",
-                safeBase + PATH_CUSTOMER_TRACKER + "?id=" + renewalId
+                safeBase + PATH_CUSTOMER_TRACKER
         );
         sendAsync(toEmail, subject, html);
     }
@@ -279,12 +279,13 @@ public class EmailService {
                 buildInfoBox("Application ID", escHtml(refId),
                              "Amount Payable", escHtml(amountText));
 
+        // Link to tracker without ?renewalId= so customers with multiple applications always pay the right card
         String html = buildEmailTemplate(
                 "Renewal Approved",
                 "Please proceed to complete your payment.",
                 bodyHtml,
-                "Proceed to Payment",
-                safeBase + PATH_CUSTOMER_PAYMENT + "?renewalId=" + renewalId
+                "View Quotation & Pay Now",
+                safeBase + PATH_CUSTOMER_TRACKER
         );
         sendAsync(toEmail, subject, html);
     }
@@ -311,7 +312,7 @@ public class EmailService {
                 "Your renewal payment has been confirmed.",
                 bodyHtml,
                 "View Status & Tracker",
-                safeBase + PATH_CUSTOMER_TRACKER + "?id=" + renewalId
+                safeBase + PATH_CUSTOMER_TRACKER
         );
         sendAsync(toEmail, subject, html);
     }
@@ -362,7 +363,7 @@ public class EmailService {
                 "Your official documents are ready to view.",
                 bodyHtml,
                 "View Tracker & Documents",
-                safeBase + PATH_CUSTOMER_TRACKER + "?id=" + renewalId
+                safeBase + PATH_CUSTOMER_TRACKER
         );
         sendAsync(toEmail, subject, html);
     }
@@ -389,7 +390,7 @@ public class EmailService {
                 "Action or clarification required for your renewal.",
                 bodyHtml,
                 "View Application Tracker",
-                safeBase + PATH_CUSTOMER_TRACKER + "?id=" + renewalId
+                safeBase + PATH_CUSTOMER_TRACKER
         );
         sendAsync(toEmail, subject, html);
     }

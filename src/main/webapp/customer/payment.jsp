@@ -89,6 +89,47 @@
     }
     Customer customer = (Customer) session.getAttribute("customer");
 
+    // Jika dibuka melalui URL lama (?renewalId=... atau ?paid=1&renewalId=...), simpan dalam sesi dan redirect bersih
+    String reqPaidParam = request.getParameter("paid");
+    String reqIdParam = request.getParameter("renewalId");
+    if (reqPaidParam != null || reqIdParam != null) {
+        if (reqIdParam != null && !reqIdParam.trim().isEmpty()) {
+            try {
+                int parsedId = Integer.parseInt(reqIdParam.trim());
+                if (parsedId > 0) {
+                    if ("1".equals(reqPaidParam)) {
+                        session.setAttribute("paymentReceiptActive", Boolean.TRUE);
+                        session.setAttribute("paymentReceiptRenewalId", Integer.valueOf(parsedId));
+                        session.removeAttribute("paymentRenewalId");
+                        session.removeAttribute("paymentInvalidReq");
+                    } else {
+                        session.setAttribute("paymentRenewalId", Integer.valueOf(parsedId));
+                        session.removeAttribute("paymentReceiptActive");
+                        session.removeAttribute("paymentReceiptRenewalId");
+                        session.removeAttribute("paymentInvalidReq");
+                    }
+                } else {
+                    session.setAttribute("paymentFlashError", "Invalid renewal application reference.");
+                    session.setAttribute("paymentInvalidReq", Boolean.TRUE);
+                    session.removeAttribute("paymentRenewalId");
+                    session.removeAttribute("paymentReceiptActive");
+                    session.removeAttribute("paymentReceiptRenewalId");
+                }
+            } catch (NumberFormatException ignored) {
+                session.setAttribute("paymentFlashError", "Invalid renewal application reference.");
+                session.setAttribute("paymentInvalidReq", Boolean.TRUE);
+                session.removeAttribute("paymentRenewalId");
+                session.removeAttribute("paymentReceiptActive");
+                session.removeAttribute("paymentReceiptRenewalId");
+            }
+        } else if ("1".equals(reqPaidParam)) {
+            session.setAttribute("paymentReceiptActive", Boolean.TRUE);
+            session.removeAttribute("paymentInvalidReq");
+        }
+        response.sendRedirect(ctx + "/customer/payment.jsp");
+        return;
+    }
+
     String paymentModeEnv = System.getenv("PAYMENT_MODE");
     if (paymentModeEnv == null || paymentModeEnv.trim().isEmpty()) {
         paymentModeEnv = System.getProperty("PAYMENT_MODE", "DEMO");
@@ -108,23 +149,38 @@
         paymentError = (String) request.getAttribute("paymentError");
     }
 
-    Integer requestedRenewalId = null;
-    boolean invalidReqParam = false;
-    String reqIdParam = request.getParameter("renewalId");
-    if (reqIdParam != null && !reqIdParam.trim().isEmpty()) {
-        try {
-            int parsedId = Integer.parseInt(reqIdParam.trim());
-            if (parsedId > 0) {
-                requestedRenewalId = Integer.valueOf(parsedId);
-            } else {
-                invalidReqParam = true;
-            }
-        } catch (NumberFormatException ignored) {
-            invalidReqParam = true;
-        }
-    }
+    boolean invalidReqParam = Boolean.TRUE.equals(session.getAttribute("paymentInvalidReq"));
+    session.removeAttribute("paymentInvalidReq");
     if (invalidReqParam && (paymentError == null || paymentError.isEmpty())) {
         paymentError = "Invalid renewal application reference.";
+    }
+
+    // Baca flag resit sekali guna supaya halaman Payment tidak melekat pada resit lama bila dibuka semula
+    boolean showReceiptFromSession = Boolean.TRUE.equals(session.getAttribute("paymentReceiptActive"));
+    session.removeAttribute("paymentReceiptActive");
+    Object receiptIdAttr = session.getAttribute("paymentReceiptRenewalId");
+    session.removeAttribute("paymentReceiptRenewalId");
+
+    Integer requestedRenewalId = null;
+    if (showReceiptFromSession) {
+        if (receiptIdAttr instanceof Number && ((Number) receiptIdAttr).intValue() > 0) {
+            requestedRenewalId = Integer.valueOf(((Number) receiptIdAttr).intValue());
+        } else if (receiptIdAttr instanceof String) {
+            try {
+                int parsedId = Integer.parseInt(((String) receiptIdAttr).trim());
+                if (parsedId > 0) requestedRenewalId = Integer.valueOf(parsedId);
+            } catch (NumberFormatException ignored) {}
+        }
+    } else {
+        Object payIdAttr = session.getAttribute("paymentRenewalId");
+        if (payIdAttr instanceof Number && ((Number) payIdAttr).intValue() > 0) {
+            requestedRenewalId = Integer.valueOf(((Number) payIdAttr).intValue());
+        } else if (payIdAttr instanceof String) {
+            try {
+                int parsedId = Integer.parseInt(((String) payIdAttr).trim());
+                if (parsedId > 0) requestedRenewalId = Integer.valueOf(parsedId);
+            } catch (NumberFormatException ignored) {}
+        }
     }
 
     boolean isPaid = Boolean.TRUE.equals(request.getAttribute("paymentPaid"));
@@ -137,16 +193,21 @@
     String receiptDate    = (String) request.getAttribute("receiptDate");
     boolean receiptIsDemo = isPaid && (isDemoMode || isDemoMarker(receiptRef, receiptMethod));
 
-    // Semak paparan resit selepas PRG redirect (?paid=1&renewalId=...)
-    if (!isPaid && !invalidReqParam && "1".equals(request.getParameter("paid")) && requestedRenewalId != null) {
+    // Semak paparan resit selepas PRG redirect (daripada HttpSession tanpa query string)
+    if (!isPaid && !invalidReqParam && showReceiptFromSession) {
         Object rObj = session.getAttribute("lastPaymentReceipt");
         if (rObj instanceof Map<?, ?>) {
             Map<?, ?> rMap = (Map<?, ?>) rObj;
             Object rRenId = rMap.get("renewalId");
             Object rCustId = rMap.get("customerId");
-            if (rRenId instanceof Integer && rCustId instanceof Integer
-                    && ((Integer) rRenId).intValue() == requestedRenewalId.intValue()
-                    && ((Integer) rCustId).intValue() == customer.getCustomerId()) {
+            boolean custMatches = (rCustId instanceof Integer)
+                    && ((Integer) rCustId).intValue() == customer.getCustomerId();
+            boolean renMatches = (requestedRenewalId == null)
+                    || (rRenId instanceof Integer && ((Integer) rRenId).intValue() == requestedRenewalId.intValue());
+            if (rRenId instanceof Integer && custMatches && renMatches) {
+                if (requestedRenewalId == null) {
+                    requestedRenewalId = (Integer) rRenId;
+                }
                 isPaid         = true;
                 receiptRef     = rMap.get("receiptRef") != null ? rMap.get("receiptRef").toString() : null;
                 receiptCompany = rMap.get("receiptCompany") != null ? rMap.get("receiptCompany").toString() : null;
@@ -160,8 +221,8 @@
             }
         }
 
-        // Fallback baca daripada jadual PAYMENT jika session telah tamat
-        if (!isPaid) {
+        // Fallback baca daripada jadual PAYMENT jika session receipt telah tamat
+        if (!isPaid && requestedRenewalId != null) {
             try {
                 PaymentDAO pDao = new PaymentDAO();
                 Payment p = pDao.getPaymentByRenewalId(requestedRenewalId.intValue(), customer.getCustomerId());
@@ -235,6 +296,9 @@
         try {
             PaymentDAO paymentDAO = new PaymentDAO();
             payApp = paymentDAO.getPayableRenewal(customer.getCustomerId(), requestedRenewalId);
+            if (payApp == null && requestedRenewalId != null) {
+                session.removeAttribute("paymentRenewalId");
+            }
         } catch (Exception e) {
             e.printStackTrace();
             if (paymentError == null || paymentError.isEmpty()) {
@@ -386,10 +450,21 @@
                             <i data-lucide="download" class="w-4 h-4"></i> Print / Save PDF Receipt
                         </button>
                         <div class="grid grid-cols-2 gap-2">
-                            <a href="<%= escHtml(ctx) %>/customer/tracker.jsp<%= requestedRenewalId != null ? "?id=" + requestedRenewalId : "" %>"
-                               class="text-center py-2.5 bg-[#F5D001] text-[#202124] font-semibold rounded-xl text-xs hover:bg-[#E0BD00] transition-colors">
-                                Track Application
-                            </a>
+                            <% if (requestedRenewalId != null && requestedRenewalId.intValue() > 0) { %>
+                                <form action="<%= escHtml(ctx) %>/NotificationServlet" method="post" class="m-0">
+                                    <input type="hidden" name="action" value="trackRenewal" />
+                                    <input type="hidden" name="renewalId" value="<%= requestedRenewalId %>" />
+                                    <button type="submit"
+                                            class="w-full text-center py-2.5 bg-[#F5D001] text-[#202124] font-semibold rounded-xl text-xs hover:bg-[#E0BD00] transition-colors">
+                                        Track Application
+                                    </button>
+                                </form>
+                            <% } else { %>
+                                <a href="<%= escHtml(ctx) %>/customer/tracker.jsp"
+                                   class="text-center py-2.5 bg-[#F5D001] text-[#202124] font-semibold rounded-xl text-xs hover:bg-[#E0BD00] transition-colors">
+                                    Track Application
+                                </a>
+                            <% } %>
                             <a href="<%= escHtml(ctx) %>/customer/dashboard.jsp"
                                class="text-center py-2.5 border border-[#D1D5DB] text-[#333333] font-semibold rounded-xl text-xs hover:bg-[#F5F6F8] transition-colors">
                                 Dashboard
@@ -916,7 +991,6 @@
             if (e.key === 'Escape') closeCancelModal();
         });
 
-        // Elak butang tersangkut disabled / teks "Processing..." bila pengguna tekan Back pada browser
         window.addEventListener('pageshow', function(e) {
             if (e.persisted) {
                 isSubmitting = false;

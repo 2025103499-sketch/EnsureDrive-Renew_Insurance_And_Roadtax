@@ -69,9 +69,14 @@ public class PaymentServlet extends HttpServlet {
     private void redirectWithError(HttpServletResponse response, HttpSession session,
                                    String ctx, Integer renewalId, String message) throws IOException {
         session.setAttribute("paymentFlashError", message);
-        String target = ctx + "/customer/payment.jsp"
-                + ((renewalId != null && renewalId > 0) ? "?renewalId=" + renewalId : "");
-        response.sendRedirect(target);
+        if (renewalId != null && renewalId > 0) {
+            session.setAttribute("paymentRenewalId", renewalId);
+        } else {
+            session.removeAttribute("paymentRenewalId");
+        }
+        session.removeAttribute("paymentReceiptActive");
+        session.removeAttribute("paymentReceiptRenewalId");
+        response.sendRedirect(ctx + "/customer/payment.jsp");
     }
 
     private String generateReceiptRef(int renewalId, boolean isDemoMode) {
@@ -211,7 +216,7 @@ public class PaymentServlet extends HttpServlet {
             Renewal targetRenewal = paymentDAO.getPayableRenewal(customer.getCustomerId(), renewalId);
 
             if (targetRenewal == null) {
-                redirectWithError(response, session, ctx, renewalId,
+                redirectWithError(response, session, ctx, null,
                         "This renewal application is no longer pending payment.");
                 return;
             }
@@ -271,7 +276,7 @@ public class PaymentServlet extends HttpServlet {
                     renewalId, customer.getCustomerId(), amount, formattedMethod, receiptRef);
 
             if (!success) {
-                redirectWithError(response, session, ctx, renewalId,
+                redirectWithError(response, session, ctx, null,
                         "Payment could not be processed. This application may already be paid.");
                 return;
             }
@@ -314,8 +319,12 @@ public class PaymentServlet extends HttpServlet {
             receiptData.put("receiptDate", paidDateStr);
             receiptData.put("demoMode", Boolean.valueOf(isDemoMode));
             session.setAttribute("lastPaymentReceipt", receiptData);
+            session.setAttribute("paymentReceiptActive", Boolean.TRUE);
+            session.setAttribute("paymentReceiptRenewalId", Integer.valueOf(renewalId));
+            session.removeAttribute("paymentRenewalId");
+            session.removeAttribute("paymentInvalidReq");
 
-            response.sendRedirect(ctx + "/customer/payment.jsp?paid=1&renewalId=" + renewalId);
+            response.sendRedirect(ctx + "/customer/payment.jsp");
 
         } catch (SQLException e) {
             String errRef = "PAY-" + UUID.randomUUID().toString().replace("-", "")

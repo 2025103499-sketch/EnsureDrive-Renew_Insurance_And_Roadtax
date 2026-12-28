@@ -207,6 +207,36 @@
         return;
     }
 
+    // Jika dibuka melalui URL lama (?id=...), simpan dalam sesi dan redirect ke URL bersih tanpa ID
+    String rawIdParam = request.getParameter("id");
+    if (rawIdParam != null) {
+        String trimmedId = rawIdParam.trim();
+        if (trimmedId.matches("\\d+")) {
+            try {
+                int parsedId = Integer.parseInt(trimmedId);
+                if (parsedId > 0) {
+                    session.setAttribute("trackerHighlightId", Integer.valueOf(parsedId));
+                }
+            } catch (NumberFormatException ignored) {}
+        }
+        response.sendRedirect(ctx + "/customer/tracker.jsp");
+        return;
+    }
+
+    // Ambil ID kad untuk auto-scroll & highlight (sekali guna supaya tidak melekat bila refresh)
+    int highlightRenewalId = 0;
+    Object hlAttr = session.getAttribute("trackerHighlightId");
+    if (hlAttr instanceof Number) {
+        int val = ((Number) hlAttr).intValue();
+        if (val > 0) highlightRenewalId = val;
+    } else if (hlAttr instanceof String) {
+        try {
+            int val = Integer.parseInt(((String) hlAttr).trim());
+            if (val > 0) highlightRenewalId = val;
+        } catch (NumberFormatException ignored) {}
+    }
+    session.removeAttribute("trackerHighlightId");
+
     String sidebarPage = "/includes/customer-sidebar.jsp";
     if (application.getResource(sidebarPage) == null) sidebarPage = null;
     boolean hasTopbar = (application.getResource("/includes/topbar.jsp") != null);
@@ -574,6 +604,10 @@
         e.printStackTrace();
         loadError = "Unable to load renewal records at this time. Please try again later.";
     }
+
+    // Sahkan highlight ID benar-benar milik pelanggan yang sedang log masuk
+    String verifiedHighlightId = (highlightRenewalId > 0 && renewalById.containsKey(Integer.valueOf(highlightRenewalId)))
+            ? String.valueOf(highlightRenewalId) : "";
 %>
 <!DOCTYPE html>
 <html lang="en">
@@ -856,10 +890,14 @@
                                     </div>
                                 </div>
                                 <% if (item.price > 0) { %>
-                                    <a href="<%= escTrackerHtml(ctx) %>/customer/payment.jsp?renewalId=<%= item.renewalId %>"
-                                       class="inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#F5D001] text-[#202124] font-bold rounded-xl text-xs hover:bg-[#E0BD00] shadow-sm transition-all shrink-0">
-                                        <i data-lucide="credit-card" class="w-4 h-4"></i> Pay Now (RM <%= df.format(item.price) %>)
-                                    </a>
+                                    <form action="<%= escTrackerHtml(ctx) %>/NotificationServlet" method="post" class="inline shrink-0 w-full sm:w-auto">
+                                        <input type="hidden" name="action" value="proceedPayment" />
+                                        <input type="hidden" name="renewalId" value="<%= item.renewalId %>" />
+                                        <button type="submit"
+                                                class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-[#F5D001] text-[#202124] font-bold rounded-xl text-xs hover:bg-[#E0BD00] shadow-sm transition-all shrink-0">
+                                            <i data-lucide="credit-card" class="w-4 h-4"></i> Pay Now (RM <%= df.format(item.price) %>)
+                                        </button>
+                                    </form>
                                 <% } %>
                             </div>
                         <% } else if (isRejected) { %>
@@ -1325,11 +1363,11 @@
             }
         });
 
-        // Auto-scroll dan highlight kuning apabila dibuka melalui ?id=<renewalId>
+        // Auto-scroll dan highlight kuning menggunakan sesi pelayan (tiada ?id= di URL)
+        const HIGHLIGHT_RENEWAL_ID = '<%= verifiedHighlightId %>';
         window.addEventListener('DOMContentLoaded', function() {
-            const targetId = new URLSearchParams(window.location.search).get('id');
-            if (targetId && /^\d+$/.test(targetId)) {
-                const card = document.getElementById('ren-' + targetId);
+            if (HIGHLIGHT_RENEWAL_ID && /^\d+$/.test(HIGHLIGHT_RENEWAL_ID)) {
+                const card = document.getElementById('ren-' + HIGHLIGHT_RENEWAL_ID);
                 if (card) {
                     card.scrollIntoView({ behavior: 'smooth', block: 'center' });
                     card.classList.remove('border-[#E5E7EB]');

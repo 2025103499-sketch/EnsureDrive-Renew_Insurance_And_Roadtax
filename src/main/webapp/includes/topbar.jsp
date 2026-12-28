@@ -183,6 +183,13 @@
                             Map m = new HashMap();
                             String title = cols.contains("TITLE") && rsL.getString("TITLE") != null ? rsL.getString("TITLE") : "Notification";
                             String msg   = cols.contains("MESSAGE") && rsL.getString("MESSAGE") != null ? rsL.getString("MESSAGE") : "";
+                            int notifId = 0;
+                            if (!"1".equals(idCol)) {
+                                try {
+                                    Object no = rsL.getObject(idCol);
+                                    if (no != null) notifId = Integer.parseInt(no.toString());
+                                } catch (Exception ignored) {}
+                            }
                             int renId = 0;
                             if (cols.contains("RENEWAL_ID")) {
                                 try {
@@ -195,18 +202,22 @@
                             String combinedLower = (title + " " + msg).toLowerCase();
                             String targetUrl = notifPageUrl;
                             String actionHint = "View notification";
+                            String postAction = "";
 
                             if (combinedLower.contains("approved") || combinedLower.contains("payment required")
                                     || combinedLower.contains("proceed to payment") || combinedLower.contains("quotation ready")) {
-                                targetUrl = (renId > 0)
-                                        ? (tbCtx + "/customer/payment.jsp?renewalId=" + renId)
-                                        : (tbCtx + "/customer/tracker.jsp");
-                                actionHint = (renId > 0) ? "Proceed to Payment" : "Track Status";
+                                if (renId > 0) {
+                                    postAction = "proceedPayment";
+                                    actionHint = "Proceed to Payment";
+                                } else {
+                                    targetUrl = tbCtx + "/customer/tracker.jsp";
+                                    actionHint = "Track Status";
+                                }
                             } else if (combinedLower.contains("reminder") || combinedLower.contains("expir")) {
                                 targetUrl = tbCtx + "/customer/renewal.jsp";
                                 actionHint = "Apply for Renewal";
                             } else if (renId > 0) {
-                                targetUrl = tbCtx + "/customer/tracker.jsp?id=" + renId;
+                                postAction = "trackRenewal";
                                 actionHint = "Track Application";
                             }
 
@@ -214,6 +225,9 @@
                             m.put("message", msg);
                             m.put("targetUrl", targetUrl);
                             m.put("actionHint", actionHint);
+                            m.put("postAction", postAction);
+                            m.put("renewalId", Integer.valueOf(renId));
+                            m.put("notifId", Integer.valueOf(notifId));
                             recentNotifs.add(m);
                         }
                     }
@@ -330,15 +344,34 @@
                                 String nMsg = (String) nItem.get("message");
                                 String nUrl = (String) nItem.get("targetUrl");
                                 String nHint = (String) nItem.get("actionHint");
+                                String nPostAction = (String) nItem.get("postAction");
+                                Integer nRenIdObj = (Integer) nItem.get("renewalId");
+                                Integer nNotifIdObj = (Integer) nItem.get("notifId");
+                                int nRenId = (nRenIdObj != null) ? nRenIdObj.intValue() : 0;
+                                int nNotifId = (nNotifIdObj != null) ? nNotifIdObj.intValue() : 0;
+                                boolean usePost = !isAdminUser && nPostAction != null && !nPostAction.isEmpty() && nRenId > 0;
                         %>
-                            <a href="<%= escTopbarHtml(nUrl) %>" class="flex items-start gap-3 p-3.5 hover:bg-[#F9FAFB] transition-colors">
-                                <span class="w-2.5 h-2.5 rounded-full bg-[#F5D001] ring-2 ring-[#F5D001]/30 mt-1 shrink-0"></span>
-                                <div class="min-w-0 flex-1">
-                                    <div class="text-xs font-bold text-[#202124] truncate"><%= escTopbarHtml(nTitle) %></div>
-                                    <div class="text-[11px] text-[#6B7280] line-clamp-2 mt-0.5"><%= escTopbarHtml(nMsg) %></div>
-                                    <div class="text-[10px] font-bold text-[#2878C7] mt-1"><%= escTopbarHtml(nHint) %> &rarr;</div>
-                                </div>
-                            </a>
+                            <% if (usePost) { %>
+                                <button type="button"
+                                        onclick="submitTopbarNotifAction('<%= escTopbarJs(nPostAction) %>', <%= nRenId %>, <%= nNotifId %>)"
+                                        class="w-full text-left flex items-start gap-3 p-3.5 hover:bg-[#F9FAFB] transition-colors">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-[#F5D001] ring-2 ring-[#F5D001]/30 mt-1 shrink-0"></span>
+                                    <span class="min-w-0 flex-1 block">
+                                        <span class="block text-xs font-bold text-[#202124] truncate"><%= escTopbarHtml(nTitle) %></span>
+                                        <span class="block text-[11px] text-[#6B7280] line-clamp-2 mt-0.5"><%= escTopbarHtml(nMsg) %></span>
+                                        <span class="block text-[10px] font-bold text-[#2878C7] mt-1"><%= escTopbarHtml(nHint) %> &rarr;</span>
+                                    </span>
+                                </button>
+                            <% } else { %>
+                                <a href="<%= escTopbarHtml(nUrl) %>" class="flex items-start gap-3 p-3.5 hover:bg-[#F9FAFB] transition-colors">
+                                    <span class="w-2.5 h-2.5 rounded-full bg-[#F5D001] ring-2 ring-[#F5D001]/30 mt-1 shrink-0"></span>
+                                    <div class="min-w-0 flex-1">
+                                        <div class="text-xs font-bold text-[#202124] truncate"><%= escTopbarHtml(nTitle) %></div>
+                                        <div class="text-[11px] text-[#6B7280] line-clamp-2 mt-0.5"><%= escTopbarHtml(nMsg) %></div>
+                                        <div class="text-[10px] font-bold text-[#2878C7] mt-1"><%= escTopbarHtml(nHint) %> &rarr;</div>
+                                    </div>
+                                </a>
+                            <% } %>
                         <% } %>
                     <% } %>
                 </div>
@@ -376,6 +409,15 @@
     </div>
 </header>
 
+<% if (!isAdminUser) { %>
+    <!-- Hidden POST Form for Clean Customer Notification Navigation -->
+    <form id="topbarNotifActionForm" action="<%= escTopbarHtml(tbCtx) %>/NotificationServlet" method="post" class="hidden">
+        <input type="hidden" name="action" id="topbarNotifAction" value="" />
+        <input type="hidden" name="ids" id="topbarNotifIds" value="" />
+        <input type="hidden" name="renewalId" id="topbarNotifRenewalId" value="" />
+    </form>
+<% } %>
+
 <!-- Profile Picture Lightbox Modal -->
 <div id="globalAvatarLightboxModal"
      onclick="if(event.target === this) closeAvatarLightbox();"
@@ -411,6 +453,15 @@
     function toggleTopbarNotifMenu() {
         var el = document.getElementById('topbarNotifDropdown');
         if (el) el.classList.toggle('hidden');
+    }
+
+    function submitTopbarNotifAction(action, renewalId, notifId) {
+        var form = document.getElementById('topbarNotifActionForm');
+        if (!form) return;
+        document.getElementById('topbarNotifAction').value = action || '';
+        document.getElementById('topbarNotifRenewalId').value = renewalId > 0 ? String(renewalId) : '';
+        document.getElementById('topbarNotifIds').value = notifId > 0 ? String(notifId) : '';
+        form.submit();
     }
 
     document.addEventListener('click', function(e) {
