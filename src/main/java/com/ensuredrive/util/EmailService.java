@@ -558,4 +558,26 @@ public class EmailService {
                   .replace("\"", "&quot;")
                   .replace("'", "&#39;");
     }
+    
+    // ────────────────────────────────────────────────────────────────────────
+    // 8. PASSWORD RESET LINK (Customer)
+    // ────────────────────────────────────────────────────────────────────────
+    public static boolean sendPasswordResetEmail(String toEmail, String resetUrl) {
+        String subject = "Reset Your EnsureDrive Password";
+        String bodyHtml =
+                "<p>Hi,</p>" +
+                "<p>We received a request to reset the password for your EnsureDrive account (<strong>" + escHtml(safeText(toEmail)) + "</strong>).</p>" +
+                "<p>Click the button below to create a new password. This link will expire in <strong>30 minutes</strong>.</p>" +
+                buildInfoBox("Account Email", escHtml(safeText(toEmail)),
+                             "Link Expiry", "30 Minutes");
+
+        String html = buildEmailTemplate(
+                "Reset Your Password",
+                "Use the link below to set a new password.",
+                bodyHtml,
+                "Reset Password",
+                resetUrl
+        );
+        return sendHtmlEmailInternal(toEmail, subject, html);
+    }
 }

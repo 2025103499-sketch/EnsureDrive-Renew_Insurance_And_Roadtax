@@ -3,6 +3,7 @@
 <%
     String step = (request.getAttribute("step") != null) ? request.getAttribute("step").toString() : "email";
     String email = (request.getAttribute("email") != null) ? request.getAttribute("email").toString() : "";
+    String token = (request.getAttribute("token") != null) ? request.getAttribute("token").toString() : "";
     String emailError = (String) request.getAttribute("emailError");
     @SuppressWarnings("unchecked")
     List<String> pwErrors = (List<String>) request.getAttribute("pwErrors");
@@ -108,25 +109,21 @@
 
         <% } else if ("sent".equals(step)) { %>
         <!-- ══════════════════════════════════════════════════════════════════ -->
-        <!-- STEP 2: RESET LINK SENT                                            -->
+        <!-- STEP 2: CHECK YOUR EMAIL                                           -->
         <!-- ══════════════════════════════════════════════════════════════════ -->
         <div class="bg-white rounded-2xl p-8 shadow-sm border border-[rgba(32,33,36,0.08)] text-center">
             <div class="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <i data-lucide="mail" class="w-6 h-6 text-blue-600"></i>
             </div>
-            <h2 class="font-poppins text-xl font-bold text-[#333333] mb-2">Reset Link Sent</h2>
+            <h2 class="font-poppins text-xl font-bold text-[#333333] mb-2">Check Your Email</h2>
             <p class="text-[#6B7280] text-sm mb-2">A password reset link has been sent to:</p>
-            <p class="text-[#333333] font-semibold text-sm mb-6"><%= email %></p>
-            <p class="text-[#6B7280] text-xs mb-6">For this system, click below to proceed directly to the reset page.</p>
+            <p class="text-[#333333] font-semibold text-sm mb-4"><%= email %></p>
+            <p class="text-[#6B7280] text-xs mb-6">Please check your Inbox (or Spam/Junk folder) and click the reset link within 30 minutes.</p>
 
-            <form action="${pageContext.request.contextPath}/ForgotPasswordServlet" method="post" class="mb-3">
-                <input type="hidden" name="action" value="openReset" />
-                <input type="hidden" name="email" value="<%= email %>" />
-                <button type="submit"
-                        class="w-full py-3 bg-[#F5D001] hover:bg-[#E0BD00] text-[#202124] font-bold rounded-xl text-sm transition-all">
-                    Proceed to Reset Password
-                </button>
-            </form>
+            <a href="${pageContext.request.contextPath}/login.jsp?tab=customer"
+               class="block w-full py-3 bg-[#F5D001] hover:bg-[#E0BD00] text-[#202124] font-bold rounded-xl text-sm transition-all mb-3">
+                Back to Login
+            </a>
 
             <a href="${pageContext.request.contextPath}/forgot-password.jsp"
                class="text-sm text-[#6B7280] hover:text-[#333333]">
@@ -147,6 +144,7 @@
             <form action="${pageContext.request.contextPath}/ForgotPasswordServlet" method="post" class="space-y-4">
                 <input type="hidden" name="action" value="resetPassword" />
                 <input type="hidden" name="email" value="<%= email %>" />
+                <input type="hidden" name="token" value="<%= token %>" />
 
                 <!-- New Password -->
                 <div>
