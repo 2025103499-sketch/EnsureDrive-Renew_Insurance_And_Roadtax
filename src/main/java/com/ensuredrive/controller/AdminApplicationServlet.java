@@ -38,6 +38,7 @@ import jakarta.servlet.http.Part;
 
 import com.ensuredrive.util.DBConnection;
 import com.ensuredrive.util.EmailService;
+import com.ensuredrive.util.InsuranceCalculator;
 
 @WebServlet("/AdminApplicationServlet")
 @MultipartConfig(
@@ -123,6 +124,16 @@ public class AdminApplicationServlet extends HttpServlet {
         return null;
     }
 
+    private double parseOptionalDouble(String raw, double fallback) {
+        if (raw == null || raw.trim().isEmpty()) return fallback;
+        try {
+            double val = Double.parseDouble(raw.trim());
+            return Double.isFinite(val) ? val : fallback;
+        } catch (Exception ignored) {
+            return fallback;
+        }
+    }
+
     private String sanitizeRedirect(String redirect, int renewalId) {
         String fallback = (renewalId > 0)
                 ? "/admin/application-detail.jsp?id=" + renewalId
@@ -201,10 +212,6 @@ public class AdminApplicationServlet extends HttpServlet {
         }
     }
 
-    /**
-     * Dijalankan sekali sahaja semasa hayat aplikasi.
-     * Selamat walaupun transaksi aktif (menggunakan Savepoint jika autoCommit = false).
-     */
     private void ensureSchemaColumnsOnce(Connection conn) {
         if (schemaInitialized) return;
         synchronized (SCHEMA_LOCK) {
@@ -276,14 +283,6 @@ public class AdminApplicationServlet extends HttpServlet {
         }
     }
 
-    /**
-     * Selari dengan tracker.jsp, applications.jsp & admin/dashboard.jsp:
-     * -1 = Rejected
-     *  1 = Pending / Verification / Confirmation (Admin boleh hantar sebut harga)
-     *  2 = Approved / Payment Required (Menunggu bayaran pelanggan)
-     *  3 = Payment Completed / Paid (Menunggu admin selesaikan)
-     *  4 = Renewal Completed / Completed
-     */
     private int getWorkflowStage(String status) {
         if (status == null) return 1;
         String s = status.trim().toUpperCase(Locale.US);
@@ -358,9 +357,6 @@ public class AdminApplicationServlet extends HttpServlet {
         }
     }
 
-    /**
-     * Kemas kini hanya transaksi bayaran yang sah (jangan sentuh rekod failed/cancelled/rejected/refunded/void/unpaid/pending).
-     */
     private void syncPaymentTableCompleted(Connection conn, int renewalId) {
         Set<String> payCols = getColumns(conn, "PAYMENT");
         if (payCols.isEmpty() || !payCols.contains("RENEWAL_ID")) return;
@@ -593,6 +589,7 @@ public class AdminApplicationServlet extends HttpServlet {
                 int vehicleId = 0;
                 Integer insuranceId = null;
                 String plateNumber = "";
+                int engineCapacity = 0;
                 String currentStatus = "Pending Review";
                 String existingPickupNotes = "";
                 String customerName = "Customer";
@@ -603,6 +600,9 @@ public class AdminApplicationServlet extends HttpServlet {
                 boolean hasAdminNotesCol = renCols.contains("ADMIN_NOTES");
                 boolean hasInternalNotesCol = renCols.contains("INTERNAL_NOTES");
 
+                Set<String> vehCols = getColumns(conn, "VEHICLE");
+                String ccExpr = vehCols.contains("ENGINE_CAPACITY") ? "COALESCE(v.ENGINE_CAPACITY, 0)" : "0";
+
                 Set<String> custCols = getColumns(conn, "CUSTOMER");
                 boolean hasCustJoin = !custCols.isEmpty() && custCols.contains("CUSTOMER_ID");
                 String custNameExpr  = (hasCustJoin && custCols.contains("NAME")) ? "c.NAME"
@@ -610,11 +610,11 @@ public class AdminApplicationServlet extends HttpServlet {
                 String custEmailExpr = (hasCustJoin && custCols.contains("EMAIL")) ? "c.EMAIL" : "NULL";
                 String pickupSelExpr = hasPickupCol ? "r.PICKUP_NOTES" : "NULL";
 
-                // FOR UPDATE OF r mengunci baris RENEWAL sahaja (selamat dengan LEFT JOIN di PostgreSQL)
                 String infoSql = "SELECT r.CUSTOMER_ID, r.VEHICLE_ID, r.INSURANCE_ID, " +
                                  "COALESCE(r.STATUS, 'Pending Review') AS STATUS, " +
                                  pickupSelExpr + " AS PICKUP_NOTES, " +
-                                 "v.PLATE_NUMBER, " + custNameExpr + " AS CUSTOMER_NAME, " +
+                                 "v.PLATE_NUMBER, " + ccExpr + " AS ENGINE_CAPACITY, " +
+                                 custNameExpr + " AS CUSTOMER_NAME, " +
                                  custEmailExpr + " AS CUSTOMER_EMAIL " +
                                  "FROM RENEWAL r " +
                                  "LEFT JOIN VEHICLE v ON r.VEHICLE_ID = v.VEHICLE_ID " +
@@ -632,6 +632,7 @@ public class AdminApplicationServlet extends HttpServlet {
                             currentStatus = rs.getString("STATUS") != null ? rs.getString("STATUS") : "Pending Review";
                             existingPickupNotes = rs.getString("PICKUP_NOTES") != null ? rs.getString("PICKUP_NOTES").trim() : "";
                             plateNumber = rs.getString("PLATE_NUMBER") != null ? rs.getString("PLATE_NUMBER") : "";
+                            engineCapacity = rs.getInt("ENGINE_CAPACITY");
                             customerName = rs.getString("CUSTOMER_NAME") != null && !rs.getString("CUSTOMER_NAME").trim().isEmpty()
                                     ? rs.getString("CUSTOMER_NAME").trim() : "Customer";
                             customerEmail = rs.getString("CUSTOMER_EMAIL") != null
@@ -671,18 +672,6 @@ public class AdminApplicationServlet extends HttpServlet {
                     String quotationNote = request.getParameter("quotationNote");
                     String openWhatsApp = request.getParameter("openWhatsApp");
 
-                    double totalAmount = 0.0;
-                    if (totalAmountStr != null) {
-                        try { totalAmount = Double.parseDouble(totalAmountStr.trim()); } catch (Exception ignored) {}
-                    }
-                    if (!Double.isFinite(totalAmount) || totalAmount <= 0.0 || totalAmount > MAX_QUOTE_AMOUNT) {
-                        conn.rollback();
-                        setFlashError(session, "Please enter a valid Total Amount (between RM 0.01 and RM 9,999,999.99).");
-                        response.sendRedirect(ctx + redirect);
-                        return;
-                    }
-                    totalAmount = BigDecimal.valueOf(totalAmount).setScale(2, RoundingMode.HALF_UP).doubleValue();
-
                     if (insuranceType == null || insuranceType.trim().isEmpty()) {
                         conn.rollback();
                         setFlashError(session, "Please select an Insurance Provider.");
@@ -696,6 +685,48 @@ public class AdminApplicationServlet extends HttpServlet {
                     String cleanPeriod = (policyPeriod != null && !policyPeriod.trim().isEmpty())
                             ? truncateText(policyPeriod, 50) : "1 Year";
                     String cleanQuoteNote = truncateText(quotationNote, MAX_NOTES_LENGTH);
+
+                    // ── PENGIRAAN AUTOMATIK MENGGUNAKAN InsuranceCalculator ──
+                    double totalAmount = parseOptionalDouble(totalAmountStr, 0.0);
+                    double basePriceParam = parseOptionalDouble(request.getParameter("basePrice"), 0.0);
+                    double ncdParam = parseOptionalDouble(request.getParameter("ncdPercent"), 0.0);
+                    double sstParam = parseOptionalDouble(request.getParameter("sstPercent"), 8.0);
+                    double stampParam = parseOptionalDouble(request.getParameter("stampDuty"), 10.0);
+                    double agencyFeePctParam = parseOptionalDouble(request.getParameter("agencyFeePercent"), 0.0);
+                    double serviceChargeParam = parseOptionalDouble(request.getParameter("serviceCharge"), 0.0);
+                    double roadTaxParam = parseOptionalDouble(request.getParameter("roadTaxAmount"), 0.0);
+
+                    InsuranceCalculator.QuotationBreakdown autoCalc = null;
+                    if (basePriceParam > 0.0) {
+                        autoCalc = InsuranceCalculator.calculate(
+                                basePriceParam, ncdParam, sstParam, stampParam,
+                                agencyFeePctParam, serviceChargeParam, roadTaxParam
+                        );
+                    } else if (agencyId > 0 && engineCapacity > 0) {
+                        try {
+                            autoCalc = InsuranceCalculator.calculateFromDatabase(
+                                    agencyId, cleanInsType, cleanCovType, engineCapacity, ncdParam, roadTaxParam
+                            );
+                        } catch (SQLException calcEx) {
+                            System.err.println("[AdminApplicationServlet] Auto-calc from DB skipped: " + calcEx.getMessage());
+                        }
+                    }
+
+                    if (autoCalc != null && autoCalc.grandTotal != null
+                            && autoCalc.grandTotal.compareTo(BigDecimal.ZERO) > 0) {
+                        totalAmount = autoCalc.grandTotal.doubleValue();
+                        if (cleanQuoteNote.isEmpty()) {
+                            cleanQuoteNote = truncateText(autoCalc.getAdminNotesSummary(null), MAX_NOTES_LENGTH);
+                        }
+                    }
+
+                    if (!Double.isFinite(totalAmount) || totalAmount <= 0.0 || totalAmount > MAX_QUOTE_AMOUNT) {
+                        conn.rollback();
+                        setFlashError(session, "Please enter a valid Total Amount (between RM 0.01 and RM 9,999,999.99).");
+                        response.sendRedirect(ctx + redirect);
+                        return;
+                    }
+                    totalAmount = BigDecimal.valueOf(totalAmount).setScale(2, RoundingMode.HALF_UP).doubleValue();
 
                     Set<String> insCols = getColumns(conn, "INSURANCE");
                     if (insuranceId != null && insuranceId > 0) {
@@ -877,7 +908,6 @@ public class AdminApplicationServlet extends HttpServlet {
                         }
                     }
 
-                    Set<String> vehCols = getColumns(conn, "VEHICLE");
                     List<String> vSets = new ArrayList<>();
                     List<Object> vParams = new ArrayList<>();
 
@@ -1119,7 +1149,6 @@ public class AdminApplicationServlet extends HttpServlet {
                         response.sendRedirect(ctx + redirect);
                         return;
                     }
-                    // Tiada notifikasi atau e-mel dihantar kerana nota ini untuk kegunaan dalaman admin sahaja
                     conn.commit();
                     setFlashSuccess(session, "Internal staff notes saved for " + formattedId + " (hidden from customer).");
 
