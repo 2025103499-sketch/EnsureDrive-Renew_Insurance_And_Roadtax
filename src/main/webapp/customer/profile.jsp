@@ -42,7 +42,6 @@
         saveError = (String) session.getAttribute("profileFlashError");
         session.removeAttribute("profileFlashError");
     }
-    String deleteError = (String) request.getAttribute("deleteError");
 
     @SuppressWarnings("unchecked")
     Map<String, String> fieldErrors = (Map<String, String>) request.getAttribute("fieldErrors");
@@ -115,6 +114,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>My Profile - EnsureDrive</title>
+    <link rel="icon" type="image/svg+xml" href="<%= escHtml(ctx) %>/assets/favicon.svg" />
 
     <!-- Google Fonts: Poppins & Inter -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -450,53 +450,6 @@
                 </div>
             </div>
 
-            <!-- Danger Zone -->
-            <div class="bg-red-50/40 border border-red-200 rounded-2xl shadow-sm p-5">
-                <div class="flex items-start justify-between flex-wrap gap-4">
-                    <div>
-                        <h3 class="font-bold text-red-700 text-sm flex items-center gap-2">
-                            <i data-lucide="alert-circle" class="w-4 h-4"></i> Danger Zone
-                        </h3>
-                        <p class="text-xs text-[#6B7280] mt-1 max-w-sm">
-                            Permanently delete your account. All your profile data, vehicles, and renewal history will be removed. This action cannot be undone.
-                        </p>
-                    </div>
-
-                    <button type="button" id="showDeleteBtn" onclick="toggleDeleteConfirm(true)"
-                            class="<%= (deleteError != null) ? "hidden" : "flex" %> items-center gap-2 px-4 py-2.5 bg-red-600 text-white font-bold text-sm rounded-xl hover:bg-red-700 transition-all shrink-0">
-                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Account
-                    </button>
-
-                    <div id="deleteConfirmBox" class="<%= (deleteError != null) ? "" : "hidden" %> w-full mt-2 p-4 bg-red-100 border border-red-300 rounded-xl space-y-3">
-                        <p class="text-sm font-bold text-red-800">
-                            Are you sure you want to delete your account? This action cannot be undone.
-                        </p>
-                        <p class="text-xs text-red-700">
-                            All your profile data, vehicles, and renewal history will be permanently removed.
-                        </p>
-
-                        <% if (deleteError != null && !deleteError.isEmpty()) { %>
-                            <div class="flex items-center gap-2 px-3 py-2 bg-red-50 border border-red-300 rounded-xl text-red-700 text-xs">
-                                <i data-lucide="alert-circle" class="w-3 h-3 shrink-0"></i>
-                                <span><%= escHtml(deleteError) %></span>
-                            </div>
-                        <% } %>
-
-                        <form action="<%= escHtml(ctx) %>/ProfileServlet" method="post" class="flex gap-3">
-                            <input type="hidden" name="action" value="delete" />
-                            <button type="button" onclick="toggleDeleteConfirm(false)"
-                                    class="flex-1 py-2.5 bg-white border border-red-300 text-red-700 font-semibold rounded-xl text-sm hover:bg-red-50">
-                                Cancel
-                            </button>
-                            <button type="submit"
-                                    class="flex-1 py-2.5 bg-red-700 text-white font-bold rounded-xl text-sm hover:bg-red-800 flex items-center justify-center gap-2">
-                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i> Delete Account
-                            </button>
-                        </form>
-                    </div>
-                </div>
-            </div>
-
         </div>
     </main>
 
@@ -682,18 +635,6 @@
             }
             closeSaveModal();
             form.submit();
-        }
-
-        function toggleDeleteConfirm(show) {
-            const btn = document.getElementById('showDeleteBtn');
-            const box = document.getElementById('deleteConfirmBox');
-            if (show) {
-                btn.classList.add('hidden');
-                box.classList.remove('hidden');
-            } else {
-                btn.classList.remove('hidden');
-                box.classList.add('hidden');
-            }
         }
 
         function compressProfileImage(file, maxDim, quality) {
