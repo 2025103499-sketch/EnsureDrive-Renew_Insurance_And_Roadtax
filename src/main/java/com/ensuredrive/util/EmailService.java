@@ -50,6 +50,7 @@ public class EmailService {
 
     private EmailService() {}
 
+    // Reads the first non-empty key from environment variables or system properties
     private static String readConfig(String key, String fallback) {
         String env = System.getenv(key);
         if (env != null && !env.trim().isEmpty()) {
@@ -62,9 +63,18 @@ public class EmailService {
         return fallback;
     }
 
+    // Supports both MAIL_* and SMTP_* naming conventions in Heroku Config Vars
+    private static String readConfigAlias(String primaryKey, String aliasKey, String fallback) {
+        String val = readConfig(primaryKey, "");
+        if (!val.isEmpty()) {
+            return val;
+        }
+        return readConfig(aliasKey, fallback);
+    }
+
     public static boolean isConfigured() {
-        String user = readConfig("MAIL_USERNAME", "");
-        String pass = readConfig("MAIL_PASSWORD", "");
+        String user = readConfigAlias("MAIL_USERNAME", "SMTP_USER", "");
+        String pass = readConfigAlias("MAIL_PASSWORD", "SMTP_PASS", "");
         return !user.isEmpty() && !pass.isEmpty();
     }
 
@@ -441,14 +451,14 @@ public class EmailService {
             return false;
         }
 
-        String host = readConfig("MAIL_HOST", DEFAULT_SMTP_HOST);
-        String port = readConfig("MAIL_PORT", DEFAULT_SMTP_PORT);
-        String username = readConfig("MAIL_USERNAME", "");
-        String password = readConfig("MAIL_PASSWORD", "");
+        String host = readConfigAlias("MAIL_HOST", "SMTP_HOST", DEFAULT_SMTP_HOST);
+        String port = readConfigAlias("MAIL_PORT", "SMTP_PORT", DEFAULT_SMTP_PORT);
+        String username = readConfigAlias("MAIL_USERNAME", "SMTP_USER", "");
+        String password = readConfigAlias("MAIL_PASSWORD", "SMTP_PASS", "").replaceAll("\\s+", "");
         String fromEmail = readConfig("MAIL_FROM", username);
 
         if (username.isEmpty() || password.isEmpty()) {
-            System.err.println("[EmailService] SMTP is not configured. Set MAIL_USERNAME and MAIL_PASSWORD environment variables.");
+            System.err.println("[EmailService] SMTP is not configured. Set MAIL_USERNAME/MAIL_PASSWORD or SMTP_USER/SMTP_PASS environment variables.");
             return false;
         }
 
