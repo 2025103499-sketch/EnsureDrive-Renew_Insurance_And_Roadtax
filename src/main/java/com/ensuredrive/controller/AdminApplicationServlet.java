@@ -601,7 +601,9 @@ public class AdminApplicationServlet extends HttpServlet {
                 boolean hasInternalNotesCol = renCols.contains("INTERNAL_NOTES");
 
                 Set<String> vehCols = getColumns(conn, "VEHICLE");
-                String ccExpr = vehCols.contains("ENGINE_CAPACITY") ? "COALESCE(v.ENGINE_CAPACITY, 0)" : "0";
+                String ccExpr = vehCols.contains("ENGINE_CAPACITY")
+                        ? "COALESCE(CAST(v.ENGINE_CAPACITY AS VARCHAR), '0')"
+                        : "'0'";
 
                 Set<String> custCols = getColumns(conn, "CUSTOMER");
                 boolean hasCustJoin = !custCols.isEmpty() && custCols.contains("CUSTOMER_ID");
@@ -632,7 +634,17 @@ public class AdminApplicationServlet extends HttpServlet {
                             currentStatus = rs.getString("STATUS") != null ? rs.getString("STATUS") : "Pending Review";
                             existingPickupNotes = rs.getString("PICKUP_NOTES") != null ? rs.getString("PICKUP_NOTES").trim() : "";
                             plateNumber = rs.getString("PLATE_NUMBER") != null ? rs.getString("PLATE_NUMBER") : "";
-                            engineCapacity = rs.getInt("ENGINE_CAPACITY");
+                            String rawCc = rs.getString("ENGINE_CAPACITY");
+                            if (rawCc != null) {
+                                String ccDigits = rawCc.replaceAll("[^0-9]", "");
+                                if (!ccDigits.isEmpty()) {
+                                    try {
+                                        engineCapacity = Integer.parseInt(ccDigits);
+                                    } catch (NumberFormatException ignored) {
+                                        engineCapacity = 0;
+                                    }
+                                }
+                            }
                             customerName = rs.getString("CUSTOMER_NAME") != null && !rs.getString("CUSTOMER_NAME").trim().isEmpty()
                                     ? rs.getString("CUSTOMER_NAME").trim() : "Customer";
                             customerEmail = rs.getString("CUSTOMER_EMAIL") != null
