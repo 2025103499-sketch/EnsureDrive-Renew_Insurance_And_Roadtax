@@ -121,6 +121,15 @@ public class VehicleServlet extends HttpServlet {
             // ── 2. DELETE VEHICLE ───────────────────────────────────────────────
             if ("delete".equalsIgnoreCase(action)) {
                 int vehicleId = Integer.parseInt(request.getParameter("vehicleId"));
+
+                // Semak sama ada kenderaan masih mempunyai permohonan renewal yang aktif atau sejarah renewal
+                String blockReason = checkVehicleRenewalBlock(vehicleId);
+                if (blockReason != null) {
+                    session.setAttribute("vehError", blockReason);
+                    response.sendRedirect(request.getContextPath() + "/customer/vehicles.jsp");
+                    return;
+                }
+
                 boolean deleted = vehicleDAO.deleteVehicle(vehicleId, customer.getCustomerId());
 
                 if (deleted) {
@@ -200,10 +209,49 @@ public class VehicleServlet extends HttpServlet {
                 request.setAttribute("addError", "Database error: " + e.getMessage());
                 request.getRequestDispatcher("/customer/add-vehicle.jsp").forward(request, response);
             } else {
-                session.setAttribute("vehError", "Database error: " + e.getMessage());
+                // Tukar ralat foreign key kepada mesej mesra jika masih berlaku
+                String sqlState = e.getSQLState();
+                if ("23503".equals(sqlState)) {
+                    session.setAttribute("vehError", "Cannot delete this vehicle because it is linked to existing renewal records or documents.");
+                } else {
+                    session.setAttribute("vehError", "Database error: " + e.getMessage());
+                }
                 response.sendRedirect(request.getContextPath() + "/customer/vehicles.jsp");
             }
         }
+    }
+
+    /**
+     * Memulangkan mesej ralat mesra jika kenderaan tidak boleh dipadam kerana
+     * masih dalam proses renewal atau mempunyai rekod sejarah renewal/dokumen.
+     * Memulangkan null jika kenderaan selamat untuk dipadam.
+     */
+    private String checkVehicleRenewalBlock(int vehicleId) throws SQLException {
+        try (Connection conn = DBConnection.getConnection()) {
+            // 1. Semak jika ada permohonan renewal yang masih aktif
+            String activeSql = "SELECT COUNT(*) FROM RENEWAL WHERE VEHICLE_ID = ? " +
+                               "AND UPPER(COALESCE(STATUS, '')) NOT IN ('RENEWAL COMPLETED', 'COMPLETED', 'REJECTED')";
+            try (PreparedStatement ps = conn.prepareStatement(activeSql)) {
+                ps.setInt(1, vehicleId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && rs.getInt(1) > 0) {
+                        return "Cannot delete this vehicle because it currently has an active renewal in progress.";
+                    }
+                }
+            }
+
+            // 2. Semak jika ada sejarah renewal lama (Completed / Rejected)
+            String historySql = "SELECT COUNT(*) FROM RENEWAL WHERE VEHICLE_ID = ?";
+            try (PreparedStatement ps = conn.prepareStatement(historySql)) {
+                ps.setInt(1, vehicleId);
+                try (ResultSet rs = ps.executeQuery()) {
+                    if (rs.next() && rs.getInt(1) > 0) {
+                        return "Cannot delete this vehicle because it is linked to past renewal records or documents.";
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     private int findVehicleIdByPlate(int customerId, String plate) {
