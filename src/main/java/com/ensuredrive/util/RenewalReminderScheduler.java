@@ -101,6 +101,8 @@ public class RenewalReminderScheduler implements ServletContextListener {
     }
 
     private boolean shouldRemind(long daysLeft) {
+        // Hantar juga jika sudah tamat tempoh (daysLeft <= 0)
+        if (daysLeft <= 0) return true;
         for (int d : REMINDER_DAYS) {
             if (daysLeft == d) return true;
         }
