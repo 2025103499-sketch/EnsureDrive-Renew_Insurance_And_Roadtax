@@ -52,7 +52,11 @@ public class AdminEmployeeServlet extends HttpServlet {
 
                 String cleanEmail = email.trim().toLowerCase();
                 String cleanName  = name.trim();
-                String cleanRole  = !isBlank(role) ? role.trim() : "Staff";
+                // Wajib huruf besar ('ADMIN' atau 'STAFF') ikut constraint employee_role_check
+                String cleanRole  = !isBlank(role) ? role.trim().toUpperCase() : "STAFF";
+                if (!"ADMIN".equals(cleanRole) && !"STAFF".equals(cleanRole)) {
+                    cleanRole = "STAFF";
+                }
                 String cleanPass  = !isBlank(password) ? password.trim() : "EnsureDrive@123";
 
                 // Semak jika e-mel sudah wujud dalam jadual employee
@@ -91,13 +95,18 @@ public class AdminEmployeeServlet extends HttpServlet {
                 String role       = request.getParameter("role");
 
                 if (!isBlank(adminIdStr) && !isBlank(role)) {
+                    String cleanRole = role.trim().toUpperCase();
+                    if (!"ADMIN".equals(cleanRole) && !"STAFF".equals(cleanRole)) {
+                        cleanRole = "STAFF";
+                    }
+
                     String updateSql = "UPDATE employee SET role = ? WHERE employee_id = ?";
                     try (PreparedStatement ps = conn.prepareStatement(updateSql)) {
-                        ps.setString(1, role.trim());
+                        ps.setString(1, cleanRole);
                         ps.setInt(2, Integer.parseInt(adminIdStr.trim()));
                         ps.executeUpdate();
                     }
-                    session.setAttribute("adminFlashSuccess", "Employee role updated to " + role.trim() + ".");
+                    session.setAttribute("adminFlashSuccess", "Employee role updated to " + cleanRole + ".");
                 }
                 response.sendRedirect(redirectUrl);
                 return;
